@@ -165,7 +165,7 @@ std::wstring ElevatedSubtitle() {
     if (!g_elevateError.empty()) return g_elevateError;
     if (g_elevating) return L"Đang chuyển sang quyền quản trị…";
     if (on && ProcessElevated()) return L"Đang có quyền, gõ được trong app Admin";
-    if (on) return L"Chưa có quyền: tắt rồi bật lại để cấp";
+    if (on) return L"Chưa có quyền: bấm để cấp lại";
     if (ProcessElevated()) return L"Còn quyền đến khi mở lại Gõ Nhanh";
     return L"Gõ được trong app chạy quyền Admin";
 }
@@ -841,7 +841,10 @@ void SettingsWindow::Activate(const HitResult& hit) {
             } else if (kRows[hit.index].kind == RowKind::Shortcuts) {
                 ShortcutsDialog::Instance().Show(hwnd_);
             } else if (kRows[hit.index].kind == RowKind::Elevated) {
-                if (!g_elevating) SetRunElevated(!Settings::Instance().runElevated);
+                // On but without rights (e.g. the task lost its run level): a click asks UAC again
+                // instead of turning it off
+                const bool on = Settings::Instance().runElevated;
+                if (!g_elevating) SetRunElevated(on && !ProcessElevated() ? true : !on);
             } else if (kRows[hit.index].kind == RowKind::Hotkey) {
                 if (g_hotkeyRecording) {
                     StopHotkeyRecording();
