@@ -295,6 +295,9 @@ void Apply(bool autoStart, bool elevated) {
 // which also runs the keyboard hook: blocking it stalls typing and can get the hook removed by
 // Windows. So a worker applies the latest requested state.
 void SetStartup(bool autoStart, bool elevated) {
+    // Test mode (tools/*-test.ps1) runs a throwaway GoNhanh, possibly with other settings: it
+    // must not rewrite the user's startup task or Run entry
+    if (IsTestMode()) return;
     static std::mutex lock;
     static int requested = -1;  // -1 before the first call, else autoStart | elevated << 1
     static int applied = -1;
@@ -333,6 +336,11 @@ bool IsProcessElevated() {
     bool elevated = GetTokenInformation(token, TokenElevation, &elevation, size, &size) && elevation.TokenIsElevated;
     CloseHandle(token);
     return elevated;
+}
+
+bool IsTestMode() {
+    wchar_t value[4] = {};
+    return GetEnvironmentVariableW(L"GONHANH_TEST_INPUT", value, 4) > 0 && value[0] == L'1';
 }
 
 bool IsStartedByTask(const wchar_t* commandLine) {

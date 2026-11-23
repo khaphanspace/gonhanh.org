@@ -13,6 +13,9 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+# Test mode for the GoNhanh that `gonhanh start` launches (inherited): it then leaves the user's
+# startup task alone and doesn't hand over to an elevated instance
+$env:GONHANH_TEST_INPUT = "1"
 $PublishDir = (Resolve-Path $PublishDir).Path
 $App = Join-Path $PublishDir "GoNhanh.exe"
 $Cli = Join-Path $PublishDir "bin\gonhanh.exe"
@@ -176,6 +179,7 @@ finally {
         if (-not $originalEnabled) { $null = Invoke-Cli $Cli @("en") }
     }
     if ($testApp) { Stop-GoNhanh }
+    Remove-Item Env:GONHANH_TEST_INPUT -ErrorAction SilentlyContinue  # The user's GoNhanh runs normally
     if ($originalPath) { Start-Process -FilePath $originalPath | Out-Null }
 }
 

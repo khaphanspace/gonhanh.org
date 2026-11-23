@@ -22,6 +22,10 @@ void SetStartup(bool autoStart, bool elevated);
 // This process has administrator rights (elevated token)
 bool IsProcessElevated();
 
+// GONHANH_TEST_INPUT=1 (test scripts): the startup task and Run entry are left alone and a
+// normal start doesn't hand over to the elevated task
+bool IsTestMode();
+
 // The process was started by the startup task (its command line carries the task's marker)
 bool IsStartedByTask(const wchar_t* commandLine);
 
