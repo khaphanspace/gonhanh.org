@@ -34,6 +34,9 @@ std::wstring ShortcutTarget(const std::wstring& lnk) {
 }  // namespace
 
 void SyncStartMenuShortcut(bool on) {
+    // Test mode (tools/*-test.ps1) runs throwaway copies, which must not show up in Start and
+    // Search. It only removes the "(test)" shortcut that earlier test builds created.
+    if (IsTestMode()) on = false;
     std::wstring lnk = ShortcutPath();
     if (lnk.empty()) return;
     if (!on) {
