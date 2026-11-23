@@ -21,7 +21,7 @@ Muốn Gõ Nhanh tự chạy khi mở máy: mở Cài đặt → bật **Khởi 
 | Click phải icon | Menu: bật tiếng Việt, kiểu gõ Telex/VNI, Cài đặt, Thoát |
 | Rê chuột lên icon | Xem chế độ hiện tại, ví dụ "Tiếng Việt (Telex)" |
 
-**Cài đặt** gồm: kiểu gõ, gõ W thành Ư, gõ `[ ]` thành Ơ Ư, tự khôi phục tiếng Anh, đặt dấu kiểu mới, phụ âm ngoại, tự viết hoa đầu câu, nhớ trạng thái theo ứng dụng, âm thanh, khởi động cùng Windows và **Bảng gõ tắt** (thêm, sửa, bật/tắt, nhập/xuất file).
+**Cài đặt** chỉ hiện các mục cơ bản: bật/tắt tiếng Việt, kiểu gõ (Telex/VNI), khởi động cùng Windows, phím tắt bật/tắt và **Bảng gõ tắt** (thêm, sửa, bật/tắt, nhập/xuất file). Bấm **Tùy chọn nâng cao** để hiện thêm: gõ W thành Ư, gõ `[ ]` thành Ơ Ư, tự khôi phục tiếng Anh, đặt dấu kiểu mới, phụ âm ngoại, tự viết hoa đầu câu, nhớ trạng thái theo ứng dụng, âm thanh, dòng lệnh `gonhanh` và tự kiểm tra bản mới. Gõ Nhanh nhớ lần sau mở hay thu gọn phần này.
 
 ### Quyền riêng tư
 

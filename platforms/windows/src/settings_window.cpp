@@ -45,6 +45,8 @@ constexpr float kAnimStep = 16.0f / 140.0f;  // ~140 ms toggle slide at 60 fps
 
 // Segoe Fluent Icons (Windows 11) / Segoe MDL2 Assets (Windows 10) glyphs
 constexpr wchar_t kIcoChevron = 0xE76C;
+constexpr wchar_t kIcoChevronDown = 0xE70D;
+constexpr wchar_t kIcoChevronUp = 0xE70E;
 constexpr wchar_t kIcoHeartFill = 0xEB52;
 constexpr wchar_t kIcoBug = 0xEBE8;
 
@@ -68,7 +70,8 @@ const wchar_t* kUrlContributors = L"https://github.com/khaphanspace/gonhanh.org/
 // Settings page model
 // ---------------------------------------------------------------------------
 // CliPath: a toggle backed by the user's PATH instead of a Settings field
-enum class RowKind { Toggle, Method, Hotkey, Shortcuts, CliPath };
+// Advanced: shows / hides the advanced groups
+enum class RowKind { Toggle, Method, Hotkey, Shortcuts, CliPath, Advanced };
 
 struct RowDef {
     RowKind kind;
@@ -82,18 +85,25 @@ struct GroupDef {
     const wchar_t* title;
     int first;
     int count;
+    bool advanced;  // Shown only after "Tùy chọn nâng cao" is opened
 };
 
+// Most people only ever turn Vietnamese on/off, pick Telex/VNI and start with Windows: those stay
+// in view, everything else sits behind "Tùy chọn nâng cao" (remembered across sessions).
 const RowDef kRows[] = {
-    // Bộ gõ
+    // Cơ bản
     { RowKind::Toggle,    L"Bộ gõ tiếng Việt",        nullptr, &Settings::enabled, false },
     { RowKind::Method,    L"Kiểu gõ",                 nullptr, nullptr, false },
-    { RowKind::Toggle,    L"Gõ W thành Ư",            nullptr, &Settings::skipWShortcut, true },
-    { RowKind::Toggle,    L"Gõ [ ] thành Ơ Ư",        nullptr, &Settings::bracketShortcut, false },
-    { RowKind::Toggle,    L"Tự khôi phục tiếng Anh",  nullptr, &Settings::autoRestore, false },
+    { RowKind::Toggle,    L"Khởi động cùng Windows",  nullptr, &Settings::autoStart, false },
     // Phím tắt
     { RowKind::Hotkey,    L"Bật/tắt tiếng Việt",      nullptr, nullptr, false },
     { RowKind::Shortcuts, L"Bảng gõ tắt",             nullptr, nullptr, false },
+    // Nâng cao (expander)
+    { RowKind::Advanced,  L"Tùy chọn nâng cao",       nullptr, nullptr, false },
+    // Gõ
+    { RowKind::Toggle,    L"Gõ W thành Ư",            nullptr, &Settings::skipWShortcut, true },
+    { RowKind::Toggle,    L"Gõ [ ] thành Ơ Ư",        nullptr, &Settings::bracketShortcut, false },
+    { RowKind::Toggle,    L"Tự khôi phục tiếng Anh",  nullptr, &Settings::autoRestore, false },
     // Quy tắc gõ
     { RowKind::Toggle,    L"Đặt dấu kiểu mới",        L"oà thay vì òa, uý thay vì úy", &Settings::modernTone, false },
     { RowKind::Toggle,    L"Cho phép phụ âm ngoại",   L"z, w, j, f làm phụ âm đầu", &Settings::allowForeignConsonants, false },
@@ -101,18 +111,38 @@ const RowDef kRows[] = {
     // Hệ thống
     { RowKind::Toggle,    L"Nhớ trạng thái theo app", L"Tự bật/tắt khi chuyển ứng dụng", &Settings::perApp, false },
     { RowKind::Toggle,    L"Âm thanh khi bật/tắt",    nullptr, &Settings::sound, false },
-    { RowKind::Toggle,    L"Khởi động cùng Windows",  nullptr, &Settings::autoStart, false },
     { RowKind::CliPath,   L"Dòng lệnh gonhanh",       nullptr, nullptr, false },
     { RowKind::Toggle,    L"Tự kiểm tra bản mới",     L"Kết nối GitHub khi mở Cài đặt", &Settings::checkUpdates, false },
 };
 constexpr int kRowCount = static_cast<int>(sizeof(kRows) / sizeof(kRows[0]));
 
 const GroupDef kGroups[] = {
-    { L"Bộ gõ", 0, 5 },
-    { L"Phím tắt", 5, 2 },
-    { L"Quy tắc gõ", 7, 3 },
-    { L"Hệ thống", 10, 5 },
+    { L"Cơ bản", 0, 3, false },
+    { L"Phím tắt", 3, 2, false },
+    { L"Nâng cao", 5, 1, false },
+    { L"Gõ", 6, 3, true },
+    { L"Quy tắc gõ", 9, 3, true },
+    { L"Hệ thống", 12, 4, true },
 };
+
+// "Tùy chọn nâng cao" open or closed, kept in HKCU\Software\GoNhanh\ShowAdvanced (a window
+// preference, not a typing setting, so not part of Settings)
+bool g_showAdvanced = false;
+
+void LoadShowAdvanced() {
+    DWORD value = 0, size = sizeof(value);
+    g_showAdvanced = RegGetValueW(HKEY_CURRENT_USER, L"Software\\GoNhanh", L"ShowAdvanced", RRF_RT_REG_DWORD,
+                                  nullptr, &value, &size) == ERROR_SUCCESS && value != 0;
+}
+
+void SaveShowAdvanced() {
+    DWORD value = g_showAdvanced ? 1 : 0;
+    RegSetKeyValueW(HKEY_CURRENT_USER, L"Software\\GoNhanh", L"ShowAdvanced", REG_DWORD, &value, sizeof(value));
+}
+
+bool GroupVisible(const GroupDef& group) {
+    return !group.advanced || g_showAdvanced;
+}
 
 // `gonhanh` on PATH: read from the registry when the window is shown or activated, not every frame
 struct CliRow {
@@ -133,18 +163,20 @@ bool RowIsToggle(const RowDef& row) {
 }
 
 bool RowHasSubtitle(const RowDef& row) {
-    return row.subtitle != nullptr || row.kind == RowKind::Shortcuts || row.kind == RowKind::CliPath;
+    return row.subtitle != nullptr || row.kind == RowKind::Shortcuts || row.kind == RowKind::CliPath ||
+           row.kind == RowKind::Advanced;
 }
 
 bool RowClickable(const RowDef& row) {
     if (row.kind == RowKind::CliPath) return g_cliPath.available;
-    return row.kind == RowKind::Toggle || row.kind == RowKind::Shortcuts;
+    return row.kind == RowKind::Toggle || row.kind == RowKind::Shortcuts || row.kind == RowKind::Advanced;
 }
 
-// Height of the settings page in logical px (all groups, no scrolling needed)
+// Height of the settings page in logical px (visible groups, no scrolling needed)
 int ContentHeightLogical() {
     int h = kPagePadTop + kPagePadBottom - kGroupGap;
     for (const auto& group : kGroups) {
+        if (!GroupVisible(group)) continue;
         for (int i = group.first; i < group.first + group.count; i++) {
             h += RowHasSubtitle(kRows[i]) ? kRowSubH : kRowH;
         }
@@ -230,6 +262,7 @@ void SettingsWindow::DestroyIfHidden() {
 void SettingsWindow::Create() {
     if (!InitRenderer()) return;
     HINSTANCE hInst = GetModuleHandle(nullptr);
+    LoadShowAdvanced();  // Before sizing: the window fits the visible groups
 
     WNDCLASSEXW wc = { sizeof(wc) };
     wc.lpfnWndProc = WndProc;
@@ -287,6 +320,32 @@ void SettingsWindow::Create() {
     Layout();
 }
 
+// After "Tùy chọn nâng cao" opens or closes: grow or shrink the window to the new content,
+// keeping its top edge (moved up only if it would run off the screen)
+void SettingsWindow::FitWindowToContent() {
+    if (!hwnd_) return;
+    const DWORD style = static_cast<DWORD>(GetWindowLongPtrW(hwnd_, GWL_STYLE));
+    const DWORD exStyle = static_cast<DWORD>(GetWindowLongPtrW(hwnd_, GWL_EXSTYLE));
+    MONITORINFO mi = { sizeof(mi) };
+    GetMonitorInfoW(MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST), &mi);
+    const RECT& work = mi.rcWork;
+
+    RECT frame = { 0, 0, 0, 0 };
+    AdjustWindowRectExForDpi(&frame, style, FALSE, exStyle, dpi_);
+    int available = (work.bottom - work.top) - (frame.bottom - frame.top) - S(24);
+    int clientH = (std::max)(S(kMinClientH), (std::min)(S(ContentHeightLogical()), available));
+
+    RECT rc = { 0, 0, S(kClientW), clientH };
+    AdjustWindowRectExForDpi(&rc, style, FALSE, exStyle, dpi_);
+    int height = rc.bottom - rc.top;
+    RECT current;
+    GetWindowRect(hwnd_, &current);
+    int top = current.top;
+    if (top + height > work.bottom) top = (std::max)(static_cast<int>(work.top), static_cast<int>(work.bottom) - height);
+    SetWindowPos(hwnd_, nullptr, current.left, top, current.right - current.left, height,
+                 SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
 void SettingsWindow::ApplyWindowTheme() {
     // Mica behind title bar + client (Windows 11 22H2+), clean title bar
     mica_ = ConfigureWindowFrame(hwnd_, true);
@@ -305,6 +364,7 @@ void SettingsWindow::Layout() {
     // No page title or group headings: groups are just cards separated by a gap (like macOS)
     int y = S(kPagePadTop);
     for (const auto& group : kGroups) {
+        if (!GroupVisible(group)) continue;  // Its rows keep empty rects: not painted, not hit
         for (int i = group.first; i < group.first + group.count; i++) {
             int h = RowHasSubtitle(kRows[i]) ? S(kRowSubH) : S(kRowH);
             rowRects_[i] = { left, y, right, y + h };
@@ -544,6 +604,7 @@ void SettingsWindow::PaintSettings() {
 
     for (size_t gi = 0; gi < std::size(kGroups); gi++) {
         const GroupDef& group = kGroups[gi];
+        if (!GroupVisible(group)) continue;
         int last = group.first + group.count - 1;
         RECT card = { left, rowRects_[group.first].top + off, right, rowRects_[last].bottom + off };
         if (card.bottom < 0 || card.top > viewH) continue;
@@ -571,7 +632,9 @@ void SettingsWindow::PaintSettings() {
 
             // Title + optional subtitle
             int textLeft = row.left + S(kRowPadX);
-            int textRight = row.right - S(200);
+            // Room for the right-hand control; rows that end in a chevron only need a little
+            bool chevronOnly = def.kind == RowKind::Shortcuts || def.kind == RowKind::Advanced;
+            int textRight = row.right - S(chevronOnly ? 48 : 200);
             std::wstring subtitle;
             if (def.kind == RowKind::Shortcuts) {
                 auto [enabled, total] = Settings::Instance().GetShortcutsCount();
@@ -583,6 +646,8 @@ void SettingsWindow::PaintSettings() {
                     case CliPathState::On: subtitle = L"Đã thêm vào PATH, mở terminal mới"; break;
                     case CliPathState::OtherCopy: subtitle = L"PATH đang trỏ tới bản Gõ Nhanh khác"; break;
                 }
+            } else if (def.kind == RowKind::Advanced) {
+                subtitle = g_showAdvanced ? L"Thu gọn" : L"Quy tắc gõ, nhớ theo app, âm thanh, dòng lệnh…";
             } else if (def.subtitle) {
                 subtitle = def.subtitle;
             }
@@ -654,6 +719,11 @@ void SettingsWindow::PaintSettings() {
                     DrawGlyph(kIcoChevron, { controlRight - S(16), row.top, controlRight, row.bottom },
                               smallIconFont, pal.textSecondary);
                     break;
+                case RowKind::Advanced:
+                    DrawGlyph(g_showAdvanced ? kIcoChevronUp : kIcoChevronDown,
+                              { controlRight - S(16), row.top, controlRight, row.bottom }, smallIconFont,
+                              pal.textSecondary);
+                    break;
             }
         }
 
@@ -720,6 +790,12 @@ void SettingsWindow::Activate(const HitResult& hit) {
                 Refresh();
             } else if (kRows[hit.index].kind == RowKind::Shortcuts) {
                 ShortcutsDialog::Instance().Show(hwnd_);
+            } else if (kRows[hit.index].kind == RowKind::Advanced) {
+                g_showAdvanced = !g_showAdvanced;
+                SaveShowAdvanced();
+                FitWindowToContent();  // WM_SIZE is not handled: lay out explicitly
+                Layout();
+                InvalidateRect(hwnd_, nullptr, FALSE);
             }
             break;
         case Hit::Link: {

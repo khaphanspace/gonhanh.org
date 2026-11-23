@@ -36,6 +36,7 @@ private:
 
     void Create();
     void ApplyWindowTheme();
+    void FitWindowToContent();
     void Layout();
     int S(int logical) const;  // Scale logical px to device px
 
