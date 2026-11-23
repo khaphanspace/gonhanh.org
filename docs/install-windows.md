@@ -19,7 +19,7 @@ Windows không cho chương trình chạy quyền thường gửi phím vào c�
 | Thao tác | Kết quả |
 |----------|---------|
 | Click icon ⚡ ở khay | Chuyển tiếng Việt ↔ tiếng Anh (icon có màu = tiếng Việt, xám = tiếng Anh) |
-| `Ctrl` + `Space` | Chuyển tiếng Việt ↔ tiếng Anh |
+| `Ctrl` + `Space` | Chuyển tiếng Việt ↔ tiếng Anh. Đổi được trong Cài đặt: bấm dòng **Bật/tắt tiếng Việt** rồi nhấn tổ hợp mới, ví dụ `Alt` + `Z`, hoặc chỉ `Ctrl` + `Shift` (nhấn cùng lúc rồi thả). `Esc` để hủy, `Backspace` để về `Ctrl` + `Space` |
 | Click phải icon | Menu: bật tiếng Việt, kiểu gõ Telex/VNI, Cài đặt, Thoát |
 | Rê chuột lên icon | Xem chế độ hiện tại, ví dụ "Tiếng Việt (Telex)" |
 

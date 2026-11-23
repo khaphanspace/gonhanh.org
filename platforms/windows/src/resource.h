@@ -49,5 +49,6 @@
 
 // Messages
 #define WM_TRAYICON         (WM_USER + 1)
-#define WM_TOGGLE_IME       (WM_USER + 2)   // Posted by the keyboard hook on Ctrl+Space
+#define WM_TOGGLE_IME       (WM_USER + 2)   // Posted by the keyboard hook on the toggle hotkey
+#define WM_HOTKEY_RECORDED  (WM_USER + 3)   // Hook -> Settings: recorded hotkey (wParam, 0 = cancelled)
 #define WM_ELEVATE_RESULT   (WM_USER + 4)   // Settings: UAC answer (wParam = started, lParam = error)

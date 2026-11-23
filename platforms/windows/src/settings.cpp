@@ -1,6 +1,7 @@
 #include "settings.h"
 #include "rust_bridge.h"
 #include "autostart.h"
+#include "hotkey.h"
 #include <windows.h>
 
 namespace gonhanh {
@@ -52,6 +53,13 @@ void Settings::Load() {
     readBool(L"FreeTone", freeTone);
     readBool(L"AllowForeignConsonants", allowForeignConsonants);
     readBool(L"RunElevated", runElevated);
+    DWORD hotkeyValue = 0;
+    size = sizeof(hotkeyValue);
+    if (RegQueryValueExW(key, L"ToggleHotkey", nullptr, nullptr, reinterpret_cast<LPBYTE>(&hotkeyValue), &size) ==
+            ERROR_SUCCESS &&
+        hotkey::IsValid(hotkeyValue)) {
+        toggleHotkey = hotkeyValue;
+    }
     readBool(L"CheckUpdates", checkUpdates);
 
     // Shortcuts: REG_MULTI_SZ of "trigger\0replacement\0" pairs. Enabled ones live in
@@ -112,6 +120,7 @@ void Settings::Save() {
     writeDword(L"AllowForeignConsonants", allowForeignConsonants ? 1 : 0);
     writeDword(L"CheckUpdates", checkUpdates ? 1 : 0);
     writeDword(L"RunElevated", runElevated ? 1 : 0);
+    writeDword(L"ToggleHotkey", toggleHotkey);
 
     // Save shortcuts as REG_MULTI_SZ: enabled and disabled in separate values, so turning a
     // shortcut off no longer deletes it (and older builds still read "Shortcuts" unchanged)

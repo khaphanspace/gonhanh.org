@@ -7,6 +7,8 @@
 #include "ime_state.h"
 #include "cli_path.h"
 #include "autostart.h"
+#include "hotkey.h"
+#include "keyboard_hook.h"
 #include <shellapi.h>
 #include <windowsx.h>
 #include "fluent_ui.h"
@@ -29,7 +31,7 @@ using namespace fluent;
 // ---------------------------------------------------------------------------
 constexpr int kClientW = 780;
 // Otherwise the height fits the content (ContentHeightLogical). The sidebar needs ~160 for the
-// header and ~140 for the link tiles and credits; the basic page (advanced closed) is 320.
+// header and ~140 for the link tiles and credits; the basic page (advanced closed) is 330.
 constexpr int kMinClientH = 320;
 constexpr int kSidebarW = 264;
 constexpr int kPagePadX = 24;
@@ -44,6 +46,7 @@ constexpr int kScrollHitW = 14;
 
 constexpr UINT_PTR kTimerUpdate = 1;
 constexpr UINT_PTR kTimerAnim = 2;
+constexpr UINT_PTR kTimerRecord = 3;  // Gives up recording a hotkey after a while
 constexpr float kAnimStep = 16.0f / 140.0f;  // ~140 ms toggle slide at 60 fps
 
 
@@ -166,6 +169,10 @@ std::wstring ElevatedSubtitle() {
     if (ProcessElevated()) return L"Còn quyền đến khi mở lại Gõ Nhanh";
     return L"Gõ được trong app chạy quyền Admin";
 }
+// Toggle hotkey row: recording a new combination (the hook swallows keys meanwhile), and the
+// reason the last one was refused
+bool g_hotkeyRecording = false;
+std::wstring g_hotkeyError;
 
 // `gonhanh` on PATH: read from the registry when the window is shown or activated, not every frame
 struct CliRow {
@@ -187,13 +194,14 @@ bool RowIsToggle(const RowDef& row) {
 
 bool RowHasSubtitle(const RowDef& row) {
     return row.subtitle != nullptr || row.kind == RowKind::Shortcuts || row.kind == RowKind::CliPath ||
-           row.kind == RowKind::Advanced || row.kind == RowKind::Elevated;
+           row.kind == RowKind::Advanced || row.kind == RowKind::Elevated ||
+           row.kind == RowKind::Hotkey;
 }
 
 bool RowClickable(const RowDef& row) {
     if (row.kind == RowKind::CliPath) return g_cliPath.available;
     return row.kind == RowKind::Toggle || row.kind == RowKind::Shortcuts || row.kind == RowKind::Advanced ||
-           row.kind == RowKind::Elevated;
+           row.kind == RowKind::Elevated || row.kind == RowKind::Hotkey;
 }
 
 // Height of the settings page in logical px (visible groups, no scrolling needed)
@@ -263,6 +271,7 @@ void SettingsWindow::StartUpdateCheck() {
 }
 
 void SettingsWindow::Hide() {
+    StopHotkeyRecording();
     if (hwnd_) {
         KillTimer(hwnd_, kTimerUpdate);
         KillTimer(hwnd_, kTimerAnim);
@@ -674,6 +683,10 @@ void SettingsWindow::PaintSettings() {
                 }
             } else if (def.kind == RowKind::Elevated) {
                 subtitle = ElevatedSubtitle();
+            } else if (def.kind == RowKind::Hotkey) {
+                subtitle = g_hotkeyRecording ? L"Esc để hủy · Backspace về Ctrl+Space"
+                           : !g_hotkeyError.empty() ? g_hotkeyError
+                                                    : L"Bấm để đổi phím tắt";
             } else if (def.kind == RowKind::Advanced) {
                 subtitle = g_showAdvanced ? L"Thu gọn" : L"Quy tắc gõ, nhớ theo app, quyền quản trị…";
             } else if (def.subtitle) {
@@ -732,14 +745,22 @@ void SettingsWindow::PaintSettings() {
                     break;
                 }
                 case RowKind::Hotkey: {
-                    const wchar_t* keys[] = { L"Space", L"Ctrl" };  // Laid out right-to-left
                     IDWriteTextFormat* keyFont = Font(Face::Text, S(12), DWRITE_FONT_WEIGHT_SEMI_BOLD);
+                    if (g_hotkeyRecording) {
+                        const wchar_t* prompt = L"Nhấn tổ hợp phím…";
+                        int pw = MeasureStr(prompt, keyFont) + S(24);
+                        RECT box = { controlRight - pw, midY - S(13), controlRight, midY + S(13) };
+                        FillRound(box, static_cast<float>(S(4)), pal.controlFill, pal.accent);
+                        DrawStr(prompt, box, keyFont, pal.text, kCenter);
+                        break;
+                    }
+                    std::vector<std::wstring> keys = hotkey::Parts(Settings::Instance().toggleHotkey);
                     int kx = controlRight;
-                    for (const wchar_t* key : keys) {
-                        int kw = MeasureStr(key, keyFont) + S(20);
+                    for (auto it = keys.rbegin(); it != keys.rend(); ++it) {  // Laid out right-to-left
+                        int kw = MeasureStr(it->c_str(), keyFont) + S(20);
                         RECT cap = { kx - kw, midY - S(13), kx, midY + S(13) };
                         FillRound(cap, static_cast<float>(S(4)), pal.controlFill, pal.controlStroke);
-                        DrawStr(key, cap, keyFont, pal.textSecondary, kCenter);
+                        DrawStr(it->c_str(), cap, keyFont, pal.textSecondary, kCenter);
                         kx -= kw + S(6);
                     }
                     break;
@@ -821,6 +842,16 @@ void SettingsWindow::Activate(const HitResult& hit) {
                 ShortcutsDialog::Instance().Show(hwnd_);
             } else if (kRows[hit.index].kind == RowKind::Elevated) {
                 if (!g_elevating) SetRunElevated(!Settings::Instance().runElevated);
+            } else if (kRows[hit.index].kind == RowKind::Hotkey) {
+                if (g_hotkeyRecording) {
+                    StopHotkeyRecording();
+                } else {
+                    g_hotkeyRecording = true;
+                    g_hotkeyError.clear();
+                    KeyboardHook::Instance().StartRecording(hwnd_);
+                    SetTimer(hwnd_, kTimerRecord, 15000, nullptr);
+                }
+                InvalidateRect(hwnd_, nullptr, FALSE);
             } else if (kRows[hit.index].kind == RowKind::Advanced) {
                 g_showAdvanced = !g_showAdvanced;
                 SaveShowAdvanced();
@@ -901,6 +932,34 @@ void SettingsWindow::OnElevateResult(bool started, DWORD error) {
     settings.Save();
     g_elevateError = error == ERROR_CANCELLED ? L"Đã hủy hộp thoại UAC" : L"Không lấy được quyền quản trị";
     Refresh();
+}
+
+void SettingsWindow::StopHotkeyRecording() {
+    if (!g_hotkeyRecording) return;
+    g_hotkeyRecording = false;
+    KeyboardHook::Instance().StopRecording();
+    if (hwnd_) {
+        KillTimer(hwnd_, kTimerRecord);
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+}
+
+void SettingsWindow::OnHotkeyRecorded(uint32_t combo) {
+    g_hotkeyRecording = false;  // The hook already stopped recording
+    KillTimer(hwnd_, kTimerRecord);
+    if (combo != 0) {  // 0: cancelled with Esc
+        if (hotkey::IsValid(combo)) {
+            auto& settings = Settings::Instance();
+            settings.toggleHotkey = combo;
+            settings.Save();
+            KeyboardHook::Instance().SetHotkey(combo);
+            SystemTray::Instance().UpdateIcon();  // Tooltip shows the hotkey
+            g_hotkeyError.clear();
+        } else {
+            g_hotkeyError = hotkey::ToString(combo) + L": cần thêm Ctrl, Alt hoặc Win";
+        }
+    }
+    InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
 void SettingsWindow::Refresh() {
@@ -1053,7 +1112,13 @@ LRESULT CALLBACK SettingsWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPA
             w->OnElevateResult(wParam != 0, static_cast<DWORD>(lParam));
             return 0;
 
+        case WM_HOTKEY_RECORDED:
+            w->OnHotkeyRecorded(static_cast<uint32_t>(wParam));
+            return 0;
+
         case WM_ACTIVATE:
+            // Never keep swallowing keys once the user is elsewhere
+            if (LOWORD(wParam) == WA_INACTIVE) w->StopHotkeyRecording();
             if (LOWORD(wParam) != WA_INACTIVE) {
                 // Settings may have changed elsewhere (Ctrl+Space, tray menu, shortcuts dialog, PATH)
                 ReadCliPathState();
@@ -1063,7 +1128,9 @@ LRESULT CALLBACK SettingsWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPA
             break;
 
         case WM_TIMER:
-            if (wParam == kTimerAnim) {
+            if (wParam == kTimerRecord) {
+                w->StopHotkeyRecording();
+            } else if (wParam == kTimerAnim) {
                 if (!w->SyncToggleAnim(false)) KillTimer(hwnd, kTimerAnim);
                 InvalidateRect(hwnd, nullptr, FALSE);
             } else if (wParam == kTimerUpdate) {

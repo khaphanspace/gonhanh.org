@@ -379,6 +379,57 @@ void KeyboardHook::TrackModifiers(const KBDLLHOOKSTRUCT& kb, bool keyDown) {
     }
 }
 
+uint32_t KeyboardHook::CurrentMods() const {
+    uint32_t mods = 0;
+    if (modifiers_ & (kLCtrl | kRCtrl)) mods |= hotkey::kCtrl;
+    if (modifiers_ & (kLAlt | kRAlt)) mods |= hotkey::kAlt;
+    if (modifiers_ & (kLShift | kRShift)) mods |= hotkey::kShift;
+    if (modifiers_ & (kLWin | kRWin)) mods |= hotkey::kWin;
+    return mods;
+}
+
+void KeyboardHook::StartRecording(HWND hwnd) {
+    recordPeak_ = 0;
+    recordHwnd_.store(hwnd, std::memory_order_release);
+}
+
+// While recording, every key event is swallowed (also Win, so the Start menu doesn't open).
+// Esc cancels, Backspace restores the default; a modifier-only combination is taken when all
+// its keys are released.
+void KeyboardHook::RecordKey(HWND target, DWORD vk, bool keyDown, bool isModifier, uint32_t mods) {
+    uint32_t combo = 0;
+    if (keyDown) {
+        if (isModifier) {
+            recordPeak_ |= mods;
+            return;
+        }
+        if (vk == VK_ESCAPE && mods == 0) {
+            combo = 0;
+        } else if (vk == VK_BACK && mods == 0) {
+            combo = hotkey::kDefault;
+        } else {
+            combo = (vk & 0xFFFF) | mods;
+        }
+    } else {
+        if (!isModifier || mods != 0) return;  // Wait until every modifier is up
+        uint32_t peak = recordPeak_;
+        recordPeak_ = 0;
+        if (hotkey::ModCount(peak) < 2) return;  // A lone modifier: keep waiting
+        combo = peak;
+    }
+    recordHwnd_.store(nullptr, std::memory_order_release);
+    PostMessageW(target, WM_HOTKEY_RECORDED, combo, 0);
+}
+
+void KeyboardHook::PostToggle() {
+    // Let the main loop do the switch (saves settings, updates tray/UI); keep the hook fast
+    if (notifyHwnd_) {
+        PostMessageW(notifyHwnd_, WM_TOGGLE_IME, 0, 0);
+    } else {
+        Toggle();
+    }
+}
+
 void KeyboardHook::Toggle() {
     enabled_ = !enabled_;
 }
@@ -403,7 +454,34 @@ LRESULT CALLBACK KeyboardHook::LowLevelKeyboardProc(int nCode, WPARAM wParam, LP
     }
 
     const bool keyDown = (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN);
+    const uint32_t modsBefore = g_instance->CurrentMods();
     g_instance->TrackModifiers(*kb, keyDown);
+    const uint32_t mods = g_instance->CurrentMods();
+    const bool isModifier = hotkey::IsModifierVk(kb->vkCode);
+
+    // Settings is recording a new toggle hotkey: the keys go to it, not to the app
+    if (HWND target = g_instance->recordHwnd_.load(std::memory_order_acquire)) {
+        g_instance->RecordKey(target, kb->vkCode, keyDown, isModifier, mods);
+        return 1;
+    }
+
+    // Modifier-only hotkey (e.g. Ctrl+Shift): fires when one of its keys is released after they
+    // were all held together with no other key in between. The keys themselves pass through.
+    const uint32_t hk = g_instance->hotkey_.load(std::memory_order_relaxed);
+    if (hotkey::Vk(hk) == 0) {
+        if (isModifier && keyDown) {
+            if (modsBefore == 0) {
+                g_instance->tapPeak_ = 0;
+                g_instance->tapClean_ = true;
+            }
+            g_instance->tapPeak_ |= mods;
+        } else if (keyDown) {
+            g_instance->tapClean_ = false;
+        } else if (isModifier && g_instance->tapClean_ && g_instance->tapPeak_ == hotkey::Mods(hk)) {
+            g_instance->tapClean_ = false;
+            g_instance->PostToggle();
+        }
+    }
 
     // Every key the engine doesn't transform goes through here. While paced output for a slow
     // app is still being sent, later keys must not overtake it: queue them for replay instead.
@@ -421,15 +499,10 @@ LRESULT CALLBACK KeyboardHook::LowLevelKeyboardProc(int nCode, WPARAM wParam, LP
         return passThrough();
     }
 
-    // Handle Ctrl+Space toggle (check BEFORE enabled check)
-    if (kb->vkCode == VK_SPACE && g_instance->CtrlDown()) {
-        // Let the main loop do the switch (saves settings, updates tray/UI);
-        // keep the low-level hook callback itself fast
-        if (g_instance->notifyHwnd_) {
-            PostMessageW(g_instance->notifyHwnd_, WM_TOGGLE_IME, 0, 0);
-        } else {
-            g_instance->Toggle();
-        }
+    // Toggle hotkey with a key (default Ctrl+Space), checked BEFORE the enabled check. The
+    // modifiers must match exactly, so Ctrl+Shift+Space stays the app's.
+    if (hotkey::Vk(hk) != 0 && kb->vkCode == hotkey::Vk(hk) && mods == hotkey::Mods(hk)) {
+        g_instance->PostToggle();
         return 1;  // Suppress key
     }
 

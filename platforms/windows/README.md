@@ -8,6 +8,10 @@ install) with a C++20 Win32 front end and the shared Rust engine linked in as a 
 - **Telex and VNI**, shortcuts (text expansion), auto-restore English words, modern tone placement
 - **One-click toggle**: click the tray icon (or Ctrl+Space) to switch Vietnamese ↔ English.
   The tray icon is in color for Vietnamese and dimmed for English.
+- **Custom toggle hotkey** (`hotkey.h`): Settings records a new combination through the keyboard
+  hook (keys are swallowed meanwhile; Esc cancels, Backspace restores Ctrl+Space). A key needs
+  Ctrl, Alt or Win; a modifier-only hotkey such as Ctrl+Shift fires when its keys are released
+  with nothing else pressed in between. Stored as `ToggleHotkey` (vk | modifier bits)
 - **Per-app mode**: remembers Vietnamese/English per application
 - **Windows 11 look**: Mica backdrop, Fluent cards and toggles, follows light/dark mode and the
   system accent color live; tray menu follows the theme

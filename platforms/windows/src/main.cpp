@@ -351,7 +351,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPSTR cmdLine, int nSho
         MessageBoxW(NULL, L"Failed to install keyboard hook", L"Error", MB_ICONERROR);
         return 1;
     }
-    hook.SetNotifyWindow(hwnd);  // Ctrl+Space -> WM_TOGGLE_IME
+    hook.SetNotifyWindow(hwnd);  // Toggle hotkey -> WM_TOGGLE_IME
+    hook.SetHotkey(settings.toggleHotkey);
 
     // Create system tray icon
     auto& tray = gonhanh::SystemTray::Instance();

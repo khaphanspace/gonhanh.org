@@ -9,6 +9,7 @@
 #include <thread>
 #include <vector>
 #include "app_compat.h"
+#include "hotkey.h"
 
 namespace gonhanh {
 
@@ -93,6 +94,12 @@ public:
     void SetEnabled(bool enabled);
     // Window that receives WM_TOGGLE_IME when the toggle hotkey is pressed
     void SetNotifyWindow(HWND hwnd) { notifyHwnd_ = hwnd; }
+    // Toggle hotkey (hotkey.h encoding), set from the UI thread
+    void SetHotkey(uint32_t hotkey) { hotkey_.store(hotkey, std::memory_order_relaxed); }
+    // Settings records a new hotkey: the next key combination is swallowed and posted to `hwnd`
+    // as WM_HOTKEY_RECORDED (wParam = combination, 0 = cancelled with Esc)
+    void StartRecording(HWND hwnd);
+    void StopRecording() { recordHwnd_.store(nullptr, std::memory_order_release); }
 
 private:
     KeyboardHook() = default;
@@ -102,9 +109,19 @@ private:
 
     static LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam);
     void TrackModifiers(const KBDLLHOOKSTRUCT& kb, bool keyDown);
+    uint32_t CurrentMods() const;  // hotkey::kCtrl | kAlt | kShift | kWin
+    void RecordKey(HWND target, DWORD vk, bool keyDown, bool isModifier, uint32_t mods);
+    void PostToggle();
 
     HHOOK hook_ = nullptr;
     HWND notifyHwnd_ = nullptr;
+    std::atomic<uint32_t> hotkey_{hotkey::kDefault};
+    std::atomic<HWND> recordHwnd_{nullptr};
+    uint32_t recordPeak_ = 0;  // Modifiers held together while recording
+    // Modifier-only hotkey: modifiers pressed together since all were up, and whether any
+    // other key was pressed meanwhile
+    uint32_t tapPeak_ = 0;
+    bool tapClean_ = false;
     bool enabled_ = true;
     bool processing_ = false;
 

@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include <cstdint>
 #include <vector>
 
 namespace gonhanh {
@@ -52,6 +53,8 @@ private:
     void SetMethod(int method);
     void SetRunElevated(bool on);
     void OnElevateResult(bool started, DWORD error);
+    void StopHotkeyRecording();
+    void OnHotkeyRecorded(uint32_t combo);
     void StartUpdateCheck();
     void ScrollTo(int pos);
     bool ScrollbarGeometry(RECT& track, RECT& thumb) const;

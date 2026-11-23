@@ -2,6 +2,7 @@
 #include "resource.h"
 #include "settings.h"
 #include "ime_state.h"
+#include "hotkey.h"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -176,7 +177,7 @@ void SystemTray::UpdateIcon() {
     } else {
         tooltip += L"Tiếng Anh";
     }
-    tooltip += L"\nNhấn để chuyển · Ctrl+Space";
+    tooltip += L"\nNhấn để chuyển · " + hotkey::ToString(settings.toggleHotkey);
 
     nid_.hIcon = settings.enabled || !iconOff_ ? iconOn_ : iconOff_;
     nid_.uFlags |= NIF_ICON | NIF_TIP | NIF_SHOWTIP;
@@ -194,9 +195,9 @@ void SystemTray::ShowMenu() {
     HMENU menu = CreatePopupMenu();
     if (!menu) return;
 
-    // Enable/Disable toggle (Unicode escapes for Vietnamese)
-    AppendMenuW(menu, MF_STRING | (settings.enabled ? MF_CHECKED : 0),
-                IDM_ENABLE, L"B\x1EADt ti\x1EBFng Vi\x1EC7t");
+    // Enable/Disable toggle (Unicode escapes for Vietnamese), with the hotkey right-aligned
+    std::wstring enableLabel = L"B\x1EADt ti\x1EBFng Vi\x1EC7t\t" + hotkey::ToString(settings.toggleHotkey);
+    AppendMenuW(menu, MF_STRING | (settings.enabled ? MF_CHECKED : 0), IDM_ENABLE, enableLabel.c_str());
 
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
 
