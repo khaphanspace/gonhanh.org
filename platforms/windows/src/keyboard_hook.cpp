@@ -563,6 +563,10 @@ LRESULT CALLBACK KeyboardHook::LowLevelKeyboardProc(int nCode, WPARAM wParam, LP
     // clears its word: "a" then Alt+S must not become "á" and swallow the app's shortcut
     bool ctrl = g_instance->ShortcutModifierDown() || (kb->flags & LLKHF_ALTDOWN) != 0;
     bool shift = g_instance->ShiftDown();
+    // For letters the engine's `caps` means "uppercase", as on macOS and Linux: Shift XOR Caps Lock
+    // (Shift+A with Caps Lock on types "a"). Caps Lock alone missed Shift, so Shift+A, R gave
+    // "ả" instead of "Ả".
+    if (kb->vkCode >= 'A' && kb->vkCode <= 'Z') caps = caps != shift;
 
     // Call Rust engine with RAII reentrancy guard
     ProcessingGuard guard(g_instance->processing_);
