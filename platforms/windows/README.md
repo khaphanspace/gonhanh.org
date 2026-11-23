@@ -108,7 +108,9 @@ tray and Ctrl+Space, so per-app mode, sound and the tray icon stay in sync. Roun
 
 DirectWrite, WinHTTP, comdlg32 and dwmapi are delay-loaded, so they are only mapped when
 a window or the update check needs them; render resources are released and the working set trimmed
-when the windows close.
+when the windows close. The update check runs in a short-lived copy of the exe
+(`GoNhanh.exe --fetch-release` prints the release JSON on a pipe), so WinHTTP and the TLS, DNS and
+certificate DLLs it pulls in (~1 MB) never stay in the app; only installing an update loads them.
 
 ## Settings storage
 

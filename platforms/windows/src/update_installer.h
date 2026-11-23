@@ -18,6 +18,13 @@ bool HttpGet(const std::wstring& url, std::string* body, size_t maxBytes,
 // overrides it, so tests can serve a release from a local server.
 std::wstring ReleasesApiUrl();
 
+// The latest release JSON (at most 1 MB), fetched by a short-lived copy of GoNhanh.exe started
+// with --fetch-release. WinHTTP and the TLS, DNS and certificate DLLs it loads cost ~1 MB that
+// would stay in this process for good; the copy takes them with it when it exits.
+bool FetchLatestRelease(std::string* json);
+// The --fetch-release copy: writes the latest release JSON to stdout. Returns its exit code.
+int RunFetchRelease();
+
 // The Windows package of a release: GoNhanh-<version>-win-x64.zip
 struct ReleaseAsset {
     std::wstring url;

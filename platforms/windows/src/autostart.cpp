@@ -1,4 +1,5 @@
 #include "autostart.h"
+#include "utils.h"
 
 #include <windows.h>
 #include <sddl.h>
@@ -318,13 +319,15 @@ void SetStartup(bool autoStart, bool elevated) {
                 want = requested;
                 if (want == applied) {
                     working = false;
-                    return;
+                    break;
                 }
             }
             Apply((want & 1) != 0, (want & 2) != 0);
             std::lock_guard<std::mutex> guard(lock);
             applied = want;
         }
+        // At startup this runs after main's trim: give back what Task Scheduler's COM used
+        TrimWorkingSet();
     }).detach();
 }
 

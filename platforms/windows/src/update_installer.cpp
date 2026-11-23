@@ -2,6 +2,7 @@
 #include "resource.h"
 #include <bcrypt.h>
 #include <winhttp.h>
+#include <algorithm>
 #include <vector>
 
 namespace gonhanh {
@@ -198,6 +199,91 @@ std::wstring ReleasesApiUrl() {
         if (GetEnvironmentVariableW(L"GONHANH_TEST_UPDATE_URL", url, ARRAYSIZE(url)) > 0) return url;
     }
     return L"https://api.github.com/repos/khaphanspace/gonhanh.org/releases/latest";
+}
+
+constexpr size_t kReleaseJsonMax = 1024 * 1024;
+
+int RunFetchRelease() {
+    HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (!out || out == INVALID_HANDLE_VALUE) return 2;
+    std::string json;
+    if (!HttpGet(ReleasesApiUrl(), &json, kReleaseJsonMax)) return 1;
+    for (size_t done = 0; done < json.size();) {
+        DWORD written = 0;
+        DWORD chunk = static_cast<DWORD>(std::min<size_t>(json.size() - done, 64 * 1024));
+        if (!WriteFile(out, json.data() + done, chunk, &written, nullptr) || written == 0) return 2;
+        done += written;
+    }
+    return 0;
+}
+
+bool FetchLatestRelease(std::string* json) {
+    json->clear();
+    wchar_t exe[MAX_PATH];
+    DWORD length = GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    if (length == 0 || length >= MAX_PATH) return false;
+
+    SECURITY_ATTRIBUTES sa = { sizeof(sa), nullptr, TRUE };
+    HANDLE readEnd = nullptr, writeEnd = nullptr;
+    if (!CreatePipe(&readEnd, &writeEnd, &sa, 0)) return false;
+    SetHandleInformation(readEnd, HANDLE_FLAG_INHERIT, 0);
+
+    // The copy inherits the pipe's write end and nothing else
+    SIZE_T attrSize = 0;
+    InitializeProcThreadAttributeList(nullptr, 1, 0, &attrSize);
+    std::vector<char> attrBuffer(attrSize);
+    auto attrs = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attrBuffer.data());
+    bool attrsReady = InitializeProcThreadAttributeList(attrs, 1, 0, &attrSize) != FALSE;
+    bool started = false;
+    PROCESS_INFORMATION pi = {};
+    if (attrsReady &&
+        UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, &writeEnd, sizeof(writeEnd), nullptr,
+                                  nullptr)) {
+        STARTUPINFOEXW si = {};
+        si.StartupInfo.cb = sizeof(si);
+        // No busy cursor while it runs: it never shows a window
+        si.StartupInfo.dwFlags = STARTF_USESTDHANDLES | STARTF_FORCEOFFFEEDBACK;
+        si.StartupInfo.hStdOutput = writeEnd;
+        si.lpAttributeList = attrs;
+        std::wstring commandLine = L"\"" + std::wstring(exe) + L"\" --fetch-release";
+        started = CreateProcessW(exe, commandLine.data(), nullptr, nullptr, TRUE,
+                                 CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr,
+                                 &si.StartupInfo, &pi) != FALSE;
+    }
+    if (attrsReady) DeleteProcThreadAttributeList(attrs);
+    CloseHandle(writeEnd);  // Reads end once the copy exits
+    if (!started) {
+        CloseHandle(readEnd);
+        return false;
+    }
+    CloseHandle(pi.hThread);
+
+    // WinHTTP has no limit on name resolution: don't wait for a stuck copy for ever
+    HANDLE finished = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    std::thread watchdog([&] {
+        if (WaitForSingleObject(finished, 60000) == WAIT_TIMEOUT) TerminateProcess(pi.hProcess, 1);
+    });
+    bool tooBig = false;
+    char buffer[16 * 1024];
+    DWORD read = 0;
+    while (ReadFile(readEnd, buffer, sizeof(buffer), &read, nullptr) && read > 0) {
+        if (json->size() + read > kReleaseJsonMax) {
+            tooBig = true;
+            TerminateProcess(pi.hProcess, 1);
+            break;
+        }
+        json->append(buffer, read);
+    }
+    CloseHandle(readEnd);
+    WaitForSingleObject(pi.hProcess, 5000);
+    SetEvent(finished);
+    watchdog.join();
+    CloseHandle(finished);
+
+    DWORD exitCode = 1;
+    GetExitCodeProcess(pi.hProcess, &exitCode);
+    CloseHandle(pi.hProcess);
+    return !tooBig && exitCode == 0 && !json->empty();
 }
 
 bool FindWindowsAsset(const std::string& json, ReleaseAsset* asset) {

@@ -208,6 +208,10 @@ static void ReplaceRunningInstance(DWORD pid) {
 }
 
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPSTR cmdLine, int nShow) {
+    // The update check's helper copy (FetchLatestRelease): fetch, print, exit. Nothing else.
+    if (wcsstr(GetCommandLineW(), L"--fetch-release")) {
+        return gonhanh::RunFetchRelease();
+    }
 #ifdef GONHANH_DEBUG_CONSOLE
     // Create debug console for troubleshooting
     auto& console = gonhanh::DebugConsole::Instance();

@@ -93,9 +93,9 @@ std::wstring UpdateChecker::GetStatusText() const {
 }
 
 void UpdateChecker::QueryGitHubReleases() {
-    // Latest release (JSON, capped at 1 MB)
+    // Latest release (JSON, capped at 1 MB), fetched by a short-lived copy of GoNhanh.exe
     std::string response;
-    if (!HttpGet(ReleasesApiUrl(), &response, 1024 * 1024)) {
+    if (!FetchLatestRelease(&response)) {
         status_.store(UpdateStatus::Error);
         return;
     }
