@@ -176,6 +176,7 @@ std::wstring ElevatedSubtitle() {
 // reason the last one was refused
 bool g_hotkeyRecording = false;
 std::wstring g_hotkeyError;
+std::wstring g_hotkeyWarning;  // The current hotkey clashes with Windows or another app (hotkey::ConflictWarning)
 
 // `gonhanh` on PATH: read from the registry when the window is shown or activated, not every frame
 struct CliRow {
@@ -254,6 +255,7 @@ void SettingsWindow::Show() {
     scrollPos_ = 0;
     hover_ = {};
     ReadCliPathState();
+    g_hotkeyWarning = hotkey::ConflictWarning(Settings::Instance().toggleHotkey);
     SyncToggleAnim(true);
     Layout();
     InvalidateRect(hwnd_, nullptr, FALSE);
@@ -676,6 +678,7 @@ void SettingsWindow::PaintSettings() {
                                def.kind == RowKind::PerAppList;
             int textRight = row.right - S(chevronOnly ? 48 : 200);
             std::wstring subtitle;
+            bool subtitleWarn = false;  // Shown in the warning color
             if (def.kind == RowKind::Shortcuts) {
                 auto [enabled, total] = Settings::Instance().GetShortcutsCount();
                 subtitle = std::to_wstring(enabled) + L"/" + std::to_wstring(total) + L" đang bật";
@@ -693,9 +696,11 @@ void SettingsWindow::PaintSettings() {
             } else if (def.kind == RowKind::Elevated) {
                 subtitle = ElevatedSubtitle();
             } else if (def.kind == RowKind::Hotkey) {
-                subtitle = g_hotkeyRecording ? L"Esc để hủy · Backspace về Ctrl+Space"
-                           : !g_hotkeyError.empty() ? g_hotkeyError
-                                                    : L"Bấm để đổi phím tắt";
+                subtitle = g_hotkeyRecording         ? L"Esc để hủy · Backspace về Ctrl+Space"
+                           : !g_hotkeyError.empty()   ? g_hotkeyError
+                           : !g_hotkeyWarning.empty() ? L"⚠ " + g_hotkeyWarning
+                                                      : L"Bấm để đổi phím tắt";
+                subtitleWarn = !g_hotkeyRecording && (!g_hotkeyError.empty() || !g_hotkeyWarning.empty());
             } else if (def.kind == RowKind::Advanced) {
                 subtitle = g_showAdvanced ? L"Thu gọn" : L"Quy tắc gõ, nhớ theo app, quyền quản trị…";
             } else if (def.subtitle) {
@@ -708,7 +713,7 @@ void SettingsWindow::PaintSettings() {
                 DrawStr(def.title, { textLeft, midY - S(21), textRight, midY + S(1) }, titleFont, pal.text,
                         kLeft, kBottom);
                 DrawStr(subtitle.c_str(), { textLeft, midY + S(1), textRight, midY + S(20) }, subFont,
-                        pal.textSecondary, kLeft, kTop);
+                        subtitleWarn ? pal.danger : pal.textSecondary, kLeft, kTop);
             }
 
             // Right-hand control
@@ -970,6 +975,7 @@ void SettingsWindow::OnHotkeyRecorded(uint32_t combo) {
             KeyboardHook::Instance().SetHotkey(combo);
             SystemTray::Instance().UpdateIcon();  // Tooltip shows the hotkey
             g_hotkeyError.clear();
+            g_hotkeyWarning = hotkey::ConflictWarning(combo);
         } else {
             g_hotkeyError = hotkey::ToString(combo) + L": cần thêm Ctrl, Alt hoặc Win";
         }

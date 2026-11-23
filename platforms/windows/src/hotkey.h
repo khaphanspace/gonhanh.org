@@ -82,6 +82,46 @@ inline std::vector<std::wstring> Parts(uint32_t h) {
     return parts;
 }
 
+// Why a valid hotkey may still be a poor choice, "" if none. GoNhanh's keyboard hook takes the
+// keys first, so whatever else used them stops working.
+inline std::wstring ConflictWarning(uint32_t h) {
+    const uint32_t vk = Vk(h);
+    const uint32_t m = Mods(h);
+    if (vk == 0) {
+        // Windows switches input language / keyboard layout with Alt+Shift or Ctrl+Shift when more
+        // than one is installed. HKCU\Keyboard Layout\Toggle: 1 = Alt+Shift, 2 = Ctrl+Shift, 3 = none.
+        if ((m == (kAlt | kShift) || m == (kCtrl | kShift)) && GetKeyboardLayoutList(0, nullptr) > 1) {
+            auto read = [](const wchar_t* name, int fallback) {
+                wchar_t v[8] = {};
+                DWORD size = sizeof(v);
+                return RegGetValueW(HKEY_CURRENT_USER, L"Keyboard Layout\\Toggle", name, RRF_RT_REG_SZ, nullptr, v,
+                                    &size) == ERROR_SUCCESS ? _wtoi(v) : fallback;
+            };
+            int language = read(L"Language Hotkey", read(L"Hotkey", 1));
+            int layout = read(L"Layout Hotkey", 2);
+            int mine = m == (kAlt | kShift) ? 1 : 2;
+            if (language == mine || layout == mine) return L"Trùng phím đổi ngôn ngữ của Windows";
+        }
+        return {};
+    }
+    if (m == kWin && vk == VK_SPACE) return L"Trùng phím đổi ngôn ngữ của Windows";
+    if (m & kWin) return L"Phím Win thường là phím tắt Windows";
+    if (m == kAlt && (vk == VK_TAB || vk == VK_F4 || vk == VK_SPACE || vk == VK_ESCAPE)) {
+        return L"Trùng phím tắt hệ thống của Windows";
+    }
+    if ((m == kCtrl || m == (kCtrl | kShift)) && vk == VK_ESCAPE) return L"Trùng phím tắt hệ thống của Windows";
+    // A global hotkey another app registered (RegisterHotKey fails for a combination in use)
+    UINT mods = MOD_NOREPEAT | ((m & kCtrl) ? MOD_CONTROL : 0) | ((m & kAlt) ? MOD_ALT : 0) |
+                ((m & kShift) ? MOD_SHIFT : 0);
+    constexpr int kProbeId = 0xBFFF;
+    if (RegisterHotKey(nullptr, kProbeId, mods, vk)) {
+        UnregisterHotKey(nullptr, kProbeId);
+    } else if (GetLastError() == ERROR_HOTKEY_ALREADY_REGISTERED) {
+        return L"Đang là phím tắt của app khác";
+    }
+    return {};
+}
+
 inline std::wstring ToString(uint32_t h) {
     std::wstring s;
     for (const auto& p : Parts(h)) s += (s.empty() ? L"" : L"+") + p;
