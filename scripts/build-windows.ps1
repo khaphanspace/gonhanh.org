@@ -1,12 +1,16 @@
 # GoNhanh Windows Build Script (PowerShell)
-# Usage: .\scripts\build-windows.ps1 [-Clean] [-Debug]
+# Usage: .\scripts\build-windows.ps1 [-Clean] [-Debug] [-Package] [-Arch x64|arm64]
 
 param(
     [switch]$Clean,
     [switch]$Debug,
     [switch]$Package,
     [switch]$Run,
-    [switch]$Help
+    [switch]$Help,
+    # Target CPU. ARM64 is cross-compiled (needs the MSVC ARM64 build tools and the
+    # aarch64-pc-windows-msvc Rust target) into its own build-arm64 / publish-arm64 folders.
+    [ValidateSet("x64", "arm64")]
+    [string]$Arch = "x64"
 )
 
 $ErrorActionPreference = "Stop"
@@ -19,6 +23,7 @@ if ($Help) {
     Write-Host "  -Debug    Build with debug console enabled"
     Write-Host "  -Package  Create ZIP package for distribution"
     Write-Host "  -Run      Kill running app and start new build after completion"
+    Write-Host "  -Arch     x64 (default) or arm64"
     Write-Host "  -Help     Show this help message"
     exit 0
 }
@@ -37,14 +42,17 @@ if (-not (Test-Path "$ProjectRoot\core")) {
 }
 
 $WindowsDir = "$ProjectRoot\platforms\windows"
-$BuildDir = "$WindowsDir\build"
+# x64 keeps the historical folder names; other targets get a suffix so their builds don't mix
+$ArchSuffix = if ($Arch -eq "x64") { "" } else { "-$Arch" }
+$BuildDir = "$WindowsDir\build$ArchSuffix"
+$PublishDir = "$WindowsDir\publish$ArchSuffix"
 
 # Clean build artifacts
 if ($Clean) {
     Write-Host "Cleaning build artifacts..."
 
-    # Kill running GoNhanh processes
-    $proc = Get-Process -Name "gonhanh" -ErrorAction SilentlyContinue
+    # Kill running GoNhanh processes (x64 only: an ARM64 build cleans folders no running app uses)
+    $proc = if ($Arch -eq "x64") { Get-Process -Name "gonhanh" -ErrorAction SilentlyContinue }
     if ($proc) {
         Write-Host "  Stopping gonhanh.exe..."
         Stop-Process -Name "gonhanh" -Force -ErrorAction SilentlyContinue
@@ -52,7 +60,7 @@ if ($Clean) {
     }
 
     Remove-Item -Path $BuildDir -Recurse -Force -ErrorAction SilentlyContinue
-    Remove-Item -Path "$WindowsDir\publish" -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -Path $PublishDir -Recurse -Force -ErrorAction SilentlyContinue
     Write-Host "  Done"
     Write-Host ""
 }
@@ -87,7 +95,7 @@ if (-not $cmakePath) {
 $IsNetworkDrive = $ProjectRoot -match "^\\\\|^//|^C:\\Mac\\Home"
 if ($IsNetworkDrive) {
     $LocalRoot = "$env:LOCALAPPDATA\gonhanh-build"
-    $LocalBuildDir = "$LocalRoot\build"
+    $LocalBuildDir = "$LocalRoot\build$ArchSuffix"
     Write-Host "Network drive detected, mirroring source to local..."
     Write-Host "  Local: $LocalRoot"
     Write-Host ""
@@ -162,7 +170,7 @@ $cmakeArgs = @(
     "-S", $SourceDir,
     "-B", $LocalBuildDir,
     "-G", $Generator,
-    "-A", "x64",
+    "-A", $(if ($Arch -eq "arm64") { "ARM64" } else { "x64" }),
     "-DGONHANH_VERSION=$VERSION"
 )
 
@@ -180,15 +188,15 @@ cmake --build $LocalBuildDir --config $buildType
 if ($LASTEXITCODE -ne 0) { throw "CMake build failed" }
 
 # Copy to publish folder (kill running instance first to unlock file)
-$PublishDir = "$WindowsDir\publish"
 if (-not (Test-Path $PublishDir)) {
     New-Item -ItemType Directory -Path $PublishDir -Force | Out-Null
 }
 
 $ExeSource = "$LocalBuildDir\$buildType\gonhanh.exe"
 if (Test-Path $ExeSource) {
-    # Kill running GoNhanh before overwriting
-    $procs = Get-Process -Name "gonhanh","GoNhanh" -ErrorAction SilentlyContinue
+    # Kill running GoNhanh before overwriting (x64: the build this machine runs; an ARM64
+    # package built on x64 is never the running app)
+    $procs = if ($Arch -eq "x64") { Get-Process -Name "gonhanh","GoNhanh" -ErrorAction SilentlyContinue }
     if ($procs) {
         $procs | Stop-Process -Force -ErrorAction SilentlyContinue
         Start-Sleep -Milliseconds 500
@@ -216,13 +224,13 @@ if (Test-Path "$CliSource\gonhanh.exe") {
 
 Write-Host ""
 Write-Host "Build complete!"
-Write-Host "Output: platforms/windows/publish/GoNhanh.exe"
+Write-Host "Output: platforms/windows/publish$ArchSuffix/GoNhanh.exe ($Arch)"
 
 # Create ZIP package only if -Package specified
 if ($Package) {
     Write-Host ""
     Write-Host "Creating package..."
-    $ZipName = "GoNhanh-$VERSION-win-x64.zip"
+    $ZipName = "GoNhanh-$VERSION-win-$Arch.zip"
     $ZipPath = "$WindowsDir\$ZipName"
     Remove-Item $ZipPath -Force -ErrorAction SilentlyContinue
 

@@ -540,27 +540,33 @@ jobs:
   build-windows:
     needs: build-macos
     runs-on: windows-latest
+    strategy:
+      matrix:
+        # ARM64 (Snapdragon PCs) is cross-compiled on the x64 runner
+        arch: [x64, arm64]
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           fetch-tags: true
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.arch == 'arm64' && 'aarch64-pc-windows-msvc' || 'x86_64-pc-windows-msvc' }}
 
       # Single native exe: C++ Win32 UI + Rust core (static lib), built with CMake + MSVC.
-      # The script picks the installed Visual Studio and packages publish/GoNhanh.exe;
+      # The script picks the installed Visual Studio and packages GoNhanh.exe;
       # the version comes from the tag being released.
       - name: Build and package
         shell: pwsh
-        run: ./scripts/build-windows.ps1 -Package
+        run: ./scripts/build-windows.ps1 -Package -Arch ${{ matrix.arch }}
 
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
         with:
-          name: GoNhanh-${{ github.ref_name }}-Windows-x64
-          path: platforms/windows/GoNhanh-*-win-x64.zip
+          name: GoNhanh-${{ github.ref_name }}-Windows-${{ matrix.arch }}
+          path: platforms/windows/GoNhanh-*-win-${{ matrix.arch }}.zip
 
       - name: Add to Release
         uses: softprops/action-gh-release@v2
         with:
-          files: platforms/windows/GoNhanh-*-win-x64.zip
+          files: platforms/windows/GoNhanh-*-win-${{ matrix.arch }}.zip

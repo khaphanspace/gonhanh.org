@@ -136,13 +136,21 @@ powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1          # Re
 powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Run     # build + restart app
 powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Debug   # with debug console
 powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Package # + GoNhanh-<ver>-win-x64.zip
+powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Package -Arch arm64  # ARM64
 ```
 
 Output: `platforms/windows/publish/GoNhanh.exe`. The script picks the newest Visual Studio
 (2026 or 2022) and takes the version from the latest `vX.Y.Z` tag (`-DGONHANH_VERSION` for CMake).
 
-CI builds the exe on every push/PR (`.github/workflows/ci.yml`), and the release workflow attaches
-`GoNhanh-<version>-win-x64.zip` to GitHub releases.
+**ARM64** (Snapdragon PCs): `-Arch arm64` cross-compiles on an x64 PC into `build-arm64/` and
+`publish-arm64/`, packaged as `GoNhanh-<ver>-win-arm64.zip`. It needs the Visual Studio component
+"MSVC ARM64 build tools" (`Microsoft.VisualStudio.Component.VC.Tools.ARM64`) and the Rust target
+(`rustup target add aarch64-pc-windows-msvc`). The self-update picks the ARM64 package on an
+ARM64 PC, also from an x64 build running there under emulation.
+
+CI builds both on every push/PR (`.github/workflows/ci.yml`; the x64 one also runs `cli-test.ps1`,
+and both check the exe's machine type), and the release workflow attaches
+`GoNhanh-<version>-win-x64.zip` and `GoNhanh-<version>-win-arm64.zip` to GitHub releases.
 
 ### Typing test
 

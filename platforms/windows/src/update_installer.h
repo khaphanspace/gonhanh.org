@@ -25,14 +25,18 @@ bool FetchLatestRelease(std::string* json);
 // The --fetch-release copy: writes the latest release JSON to stdout. Returns its exit code.
 int RunFetchRelease();
 
-// The Windows package of a release: GoNhanh-<version>-win-x64.zip
+// This build's CPU as in the package names: "x64" or "arm64"
+const char* PackageArch();
+
+// The Windows package of a release: GoNhanh-<version>-win-<x64|arm64>.zip
 struct ReleaseAsset {
     std::wstring url;
     std::string sha256;  // Lowercase hex from the API's "digest", empty if GitHub sent none
     uint64_t size = 0;
 };
 
-// Finds the Windows zip in a GitHub release JSON. False if the release has none.
+// Finds the Windows zip in a GitHub release JSON: the ARM64 one on an ARM64 PC (even from an x64
+// build running there under emulation), else this build's. False if the release has none.
 bool FindWindowsAsset(const std::string& releaseJson, ReleaseAsset* asset);
 
 // Downloads and installs a release next to the running exe, then starts it; the new instance

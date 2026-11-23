@@ -286,14 +286,35 @@ bool FetchLatestRelease(std::string* json) {
     return !tooBig && exitCode == 0 && !json->empty();
 }
 
-bool FindWindowsAsset(const std::string& json, ReleaseAsset* asset) {
+const char* PackageArch() {
+#if defined(_M_ARM64)
+    return "arm64";
+#else
+    return "x64";
+#endif
+}
+
+namespace {
+
+// The package for this machine's CPU: arm64 on an ARM64 PC, also for an x64 build running there
+// under emulation (the update moves it to the native build), else this build's own
+std::vector<std::string> PreferredPackageArchs() {
+    USHORT processMachine = 0, nativeMachine = 0;
+    bool arm64Pc = IsWow64Process2(GetCurrentProcess(), &processMachine, &nativeMachine) &&
+                   nativeMachine == IMAGE_FILE_MACHINE_ARM64;
+    std::vector<std::string> archs;
+    if (arm64Pc) archs.push_back("arm64");
+    if (archs.empty() || archs[0] != PackageArch()) archs.push_back(PackageArch());
+    return archs;
+}
+
+bool FindAssetWithSuffix(const std::string& json, const std::string& suffix, ReleaseAsset* asset) {
     const std::string urlKey = "\"browser_download_url\"";
     size_t searchFrom = json.find("\"assets\"");
     if (searchFrom == std::string::npos) return false;
     size_t objectStart = searchFrom;
     for (size_t k = json.find(urlKey, searchFrom); k != std::string::npos; k = json.find(urlKey, k + 1)) {
         std::string url = JsonString(json, "browser_download_url", k, json.size());
-        const std::string suffix = "-win-x64.zip";
         if (url.size() > suffix.size() && url.compare(url.size() - suffix.size(), suffix.size(), suffix) == 0) {
             // This asset's other fields come before its URL (the last field of an asset)
             asset->url = ToWide(url);
@@ -307,6 +328,15 @@ bool FindWindowsAsset(const std::string& json, ReleaseAsset* asset) {
             return true;
         }
         objectStart = k + urlKey.size();
+    }
+    return false;
+}
+
+}  // namespace
+
+bool FindWindowsAsset(const std::string& json, ReleaseAsset* asset) {
+    for (const std::string& arch : PreferredPackageArchs()) {
+        if (FindAssetWithSuffix(json, "-win-" + arch + ".zip", asset)) return true;
     }
     return false;
 }

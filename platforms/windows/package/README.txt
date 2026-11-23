@@ -1,7 +1,8 @@
 Gõ Nhanh - bộ gõ tiếng Việt cho Windows
 =======================================
 
-Windows 10 (19041+) và Windows 11, x64. Không cần cài thêm gì, hoạt động hoàn toàn offline.
+Windows 10 (19041+) và Windows 11, x64 hoặc ARM64 (tên gói ghi -win-x64 hay -win-arm64).
+Không cần cài thêm gì, hoạt động hoàn toàn offline.
 
   GoNhanh.exe        Bộ gõ: chạy file này là dùng được
   bin\gonhanh.exe    Dòng lệnh cho terminal, script, Vim (không bắt buộc, xem bên dưới)

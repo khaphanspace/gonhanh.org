@@ -1,10 +1,10 @@
 # Gõ Nhanh trên Windows
 
-**Trạng thái:** Beta · Windows 10 (19041+) và Windows 11 · x64
+**Trạng thái:** Beta · Windows 10 (19041+) và Windows 11 · x64 và ARM64
 
 ## Cài đặt
 
-1. Tải `GoNhanh-<phiên bản>-win-x64.zip` tại [Releases](https://github.com/khaphanspace/gonhanh.org/releases).
+1. Tải tại [Releases](https://github.com/khaphanspace/gonhanh.org/releases): `GoNhanh-<phiên bản>-win-x64.zip` cho máy thường (Intel, AMD), `GoNhanh-<phiên bản>-win-arm64.zip` cho máy chip ARM như Snapdragon (Surface Pro, Copilot+ PC). Không rõ máy dùng chip gì: mở **Settings → System → About**, xem dòng *System type* (`x64-based` hoặc `ARM-based`).
 2. Giải nén và chạy `GoNhanh.exe` (~2 MB, không cần cài thêm runtime nào). `README.txt` bên cạnh là hướng dẫn ngắn; thư mục `bin` chứa công cụ [dòng lệnh](#dòng-lệnh-vim-script), không bắt buộc.
 3. Icon ⚡ xuất hiện ở khay hệ thống (góc phải taskbar). Bấm mũi tên **^** nếu không thấy, có thể kéo icon ra taskbar để luôn hiển thị.
 
