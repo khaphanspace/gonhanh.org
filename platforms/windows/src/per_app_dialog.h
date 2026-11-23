@@ -5,13 +5,14 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+#include "a11y.h"
 
 namespace gonhanh {
 
 // "Ứng dụng đã nhớ" window (opened from Settings): the apps per-app mode remembers, each with a
 // Vietnamese on/off toggle and a forget button, plus "Quên tất cả". Same look as the shortcuts
 // window; changes apply immediately.
-class PerAppDialog {
+class PerAppDialog : public a11y::Source {
 public:
     static PerAppDialog& Instance();
     void Show(HWND owner = nullptr);
@@ -20,7 +21,7 @@ public:
 
 private:
     PerAppDialog() = default;
-    ~PerAppDialog();
+    ~PerAppDialog() override;
     PerAppDialog(const PerAppDialog&) = delete;
     PerAppDialog& operator=(const PerAppDialog&) = delete;
 
@@ -44,6 +45,15 @@ private:
     void ForgetApp(int index);
     void ForgetAll();
 
+    // a11y::Source: "Quên tất cả", then per app its toggle and its forget button
+    int ItemCount() override;
+    a11y::Item GetItem(int index) override;
+    void InvokeItem(int index) override;
+    int FocusedItem() override;
+    void FocusItem(int index) override;
+    std::vector<HitResult> FocusTargets() const;
+    RECT TargetRect(const HitResult& target) const;
+
     int ListContentHeight() const;
     void ScrollTo(int pos);
     bool ScrollbarGeometry(RECT& track, RECT& thumb) const;
@@ -63,6 +73,8 @@ private:
     RECT forgetAllRect_ = {};
     RECT listCard_ = {};
 
+    HitResult focus_;
+    bool showFocus_ = false;
     HitResult hover_, pressed_;
     bool trackingMouse_ = false;
     bool draggingThumb_ = false;

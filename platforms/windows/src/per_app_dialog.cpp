@@ -326,11 +326,16 @@ void PerAppDialog::Paint(HDC hdc) {
             RECT del = { row.right - S(16) - S(32), midY - S(16), row.right - S(16), midY + S(16) };
             bool delHover = hover_.kind == Hit::Forget && hover_.index == i;
             if (delHover) FillRound(del, static_cast<float>(S(4)), pal.controlFillHover);
-            if (rowHovered) {
+            bool rowFocused = showFocus_ && focus_.index == i && focus_.kind != Hit::ForgetAll;
+            if (rowHovered || rowFocused) {
                 DrawGlyph(kIcoDelete, del, Font(Face::Icon, S(14)), delHover ? pal.danger : pal.textSecondary);
             }
         }
         PopClip();
+
+        if (showFocus_ && GetFocus() == hwnd_ && focus_.kind != Hit::None) {
+            DrawFocusRing(TargetRect(focus_), static_cast<float>(S(4)), scale);
+        }
 
         RECT track, thumb;
         if (ScrollbarGeometry(track, thumb)) {
@@ -403,6 +408,95 @@ void PerAppDialog::ForgetAll() {
     Reload();
     hover_ = {};
     SettingsWindow::Instance().Refresh();
+    InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+// ===========================================================================
+// Keyboard focus and screen readers (a11y::Source)
+// ===========================================================================
+std::vector<PerAppDialog::HitResult> PerAppDialog::FocusTargets() const {
+    std::vector<HitResult> targets;
+    if (!apps_.empty()) targets.push_back({ Hit::ForgetAll, 0 });
+    for (int i = 0; i < static_cast<int>(apps_.size()); i++) {
+        targets.push_back({ Hit::Toggle, i });
+        targets.push_back({ Hit::Forget, i });
+    }
+    return targets;
+}
+
+RECT PerAppDialog::TargetRect(const HitResult& t) const {
+    if (t.kind == Hit::ForgetAll) return forgetAllRect_;
+    int top = listCard_.top + t.index * S(kRowH) - scrollPos_;
+    int midY = top + S(kRowH) / 2;
+    RECT del = { listCard_.right - S(16) - S(32), midY - S(16), listCard_.right - S(16), midY + S(16) };
+    if (t.kind == Hit::Forget) return del;
+    return { listCard_.left + S(4), top + S(4), del.left - S(4), top + S(kRowH) - S(4) };
+}
+
+int PerAppDialog::ItemCount() {
+    return static_cast<int>(FocusTargets().size());
+}
+
+a11y::Item PerAppDialog::GetItem(int index) {
+    a11y::Item item;
+    auto targets = FocusTargets();
+    if (index < 0 || index >= static_cast<int>(targets.size())) return item;
+    const HitResult& t = targets[index];
+    item.rect = TargetRect(t);
+    if (t.kind == Hit::ForgetAll) {
+        item.name = L"Quên tất cả ứng dụng";
+    } else {
+        const auto& [app, enabled] = apps_[t.index];
+        if (t.kind == Hit::Toggle) {
+            item.role = a11y::Role::CheckBox;
+            item.checked = enabled;
+            item.name = AppLabel(app) + L", gõ tiếng Việt";
+            if (_wcsicmp(app.c_str(), currentApp_.c_str()) == 0) item.help = L"Đang dùng";
+        } else {
+            item.name = L"Quên " + AppLabel(app);
+        }
+    }
+    return item;
+}
+
+int PerAppDialog::FocusedItem() {
+    auto targets = FocusTargets();
+    for (size_t i = 0; i < targets.size(); i++) {
+        if (targets[i] == focus_) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+void PerAppDialog::FocusItem(int index) {
+    auto targets = FocusTargets();
+    if (index < 0 || index >= static_cast<int>(targets.size())) return;
+    focus_ = targets[index];
+    showFocus_ = true;
+    if (focus_.kind != Hit::ForgetAll) {  // Keep the row in view
+        int top = focus_.index * S(kRowH);
+        int viewH = listCard_.bottom - listCard_.top;
+        if (top < scrollPos_) ScrollTo(top);
+        else if (top + S(kRowH) > scrollPos_ + viewH) ScrollTo(top + S(kRowH) - viewH);
+    }
+    InvalidateRect(hwnd_, nullptr, FALSE);
+    a11y::NotifyFocus(hwnd_, index);
+}
+
+void PerAppDialog::InvokeItem(int index) {
+    auto targets = FocusTargets();
+    if (index < 0 || index >= static_cast<int>(targets.size())) return;
+    HitResult t = targets[index];
+    Activate(t);
+    // The list may have changed (an app forgotten): keep the focus at the same place if it can
+    auto after = FocusTargets();
+    if (after.empty()) {
+        focus_ = {};
+    } else if (t.kind == Hit::Toggle) {
+        focus_ = t;
+        a11y::NotifyToggled(hwnd_, index, apps_[t.index].second);
+    } else {
+        FocusItem((std::min)(index, static_cast<int>(after.size()) - 1));
+    }
     InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
@@ -495,7 +589,11 @@ LRESULT CALLBACK PerAppDialog::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
             ReleaseCapture();
             HitResult hit = d->HitTest(pt);
             d->hover_ = hit;
-            if (!wasDragging && pressed.kind != Hit::None && hit == pressed) d->Activate(hit);
+            if (!wasDragging && pressed.kind != Hit::None && hit == pressed) {
+                d->focus_ = hit.kind == Hit::Row ? HitResult{ Hit::Toggle, hit.index } : hit;
+                d->showFocus_ = false;  // The ring is for keyboard use
+                d->Activate(hit);
+            }
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         }
@@ -518,9 +616,25 @@ LRESULT CALLBACK PerAppDialog::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
             return 0;
         }
 
-        case WM_KEYDOWN:
+        case WM_KEYDOWN: {
+            // Delete forgets the focused app; Tab / arrows / Space / Enter: a11y::HandleKey
+            int focused = d->FocusedItem();
+            if (wParam == VK_DELETE && focused >= 0 && d->focus_.kind == Hit::Toggle) {
+                d->InvokeItem(focused + 1);  // Its "Quên" button follows it
+                return 0;
+            }
+            if (a11y::HandleKey(d, wParam)) return 0;
             if (wParam == VK_ESCAPE) d->Hide();
             return 0;
+        }
+
+        case WM_GETOBJECT:
+            return a11y::OnGetObject(hwnd, wParam, lParam, d);
+
+        case WM_SETFOCUS:
+        case WM_KILLFOCUS:
+            InvalidateRect(hwnd, nullptr, FALSE);  // Focus ring
+            break;
 
         case WM_SETTINGCHANGE:
             if (!lParam || wcscmp(reinterpret_cast<const wchar_t*>(lParam), L"ImmersiveColorSet") != 0) break;
@@ -551,6 +665,7 @@ LRESULT CALLBACK PerAppDialog::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
 
         case WM_DESTROY:
             // Destroyed with its owner (Settings); Show() recreates it
+            a11y::Disconnect(hwnd);
             UnregisterThemeWindow(hwnd);
             d->hwnd_ = nullptr;
             d->visible_ = false;

@@ -1007,6 +1007,17 @@ void DrawPixels(const std::vector<uint32_t>& pixels, int px, int left, int top) 
     }
 }
 
+void DrawFocusRing(const RECT& r, float radius, float scale) {
+    // Windows' focus visual: a 2px ring in the text color just outside the element
+    const Palette& pal = Pal();
+    float w = 2.0f * scale;
+    RectF outer = { r.left - w, r.top - w, r.right + w, r.bottom + w };
+    for (float i = 0; i < w; i += 1.0f) {
+        FillRound(RectF{ outer.left + i, outer.top + i, outer.right - i, outer.bottom - i }, radius + w - i, 0,
+                  pal.text);
+    }
+}
+
 // Windows 11 toggle switch. progress: 0 = off, 1 = on.
 void DrawToggle(int x, int y, float scale, float progress, bool hover, bool pressed) {
     const Palette& pal = Pal();

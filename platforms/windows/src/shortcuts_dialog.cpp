@@ -4,6 +4,8 @@
 #include "settings.h"
 #include "settings_window.h"
 #include <commctrl.h>
+#include <initguid.h>  // Defines the oleacc GUIDs (CLSID_AccPropServices, PROPID_ACC_*) here
+#include <oleacc.h>
 #include <commdlg.h>
 #include <windowsx.h>
 #include <algorithm>
@@ -156,6 +158,20 @@ void ShortcutsDialog::CreateEdits() {
     SendMessageW(replacementEdit_, EM_SETLIMITTEXT, kMaxShortcutReplacement, 0);
     SetWindowSubclass(triggerEdit_, EditProc, kEditSubclassId, reinterpret_cast<DWORD_PTR>(this));
     SetWindowSubclass(replacementEdit_, EditProc, kEditSubclassId, reinterpret_cast<DWORD_PTR>(this));
+
+    // Screen readers: the fields have no label of their own (the cue banner isn't announced)
+    IAccPropServices* props = nullptr;
+    if (SUCCEEDED(CoCreateInstance(CLSID_AccPropServices, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&props)))) {
+        VARIANT role;
+        VariantInit(&role);
+        role.vt = VT_I4;
+        role.lVal = ROLE_SYSTEM_TEXT;
+        props->SetHwndPropStr(triggerEdit_, OBJID_CLIENT, CHILDID_SELF, PROPID_ACC_NAME, L"Từ viết tắt");
+        props->SetHwndPropStr(replacementEdit_, OBJID_CLIENT, CHILDID_SELF, PROPID_ACC_NAME, L"Thay thế bằng");
+        props->SetHwndProp(triggerEdit_, OBJID_CLIENT, CHILDID_SELF, PROPID_ACC_ROLE, role);
+        props->SetHwndProp(replacementEdit_, OBJID_CLIENT, CHILDID_SELF, PROPID_ACC_ROLE, role);
+        props->Release();
+    }
 }
 
 void ShortcutsDialog::ApplyTheme() {
@@ -365,12 +381,18 @@ void ShortcutsDialog::Paint(HDC hdc) {
             RECT del = { row.right - S(16) - S(32), midY - S(16), row.right - S(16), midY + S(16) };
             bool delHover = hover_.kind == Hit::Delete && hover_.index == i;
             if (delHover) FillRound(del, static_cast<float>(S(4)), pal.controlFillHover);
-            if (rowHovered || editing) {
+            bool rowFocused = showFocus_ && focus_.index == i &&
+                              (focus_.kind == Hit::Toggle || focus_.kind == Hit::Row || focus_.kind == Hit::Delete);
+            if (rowHovered || editing || rowFocused) {
                 DrawGlyph(kIcoDelete, del, Font(Face::Icon, S(14)), delHover ? pal.danger : pal.textSecondary);
             }
         }
 
         PopClip();
+
+        if (showFocus_ && GetFocus() == hwnd_ && focus_.kind != Hit::None) {
+            DrawFocusRing(TargetRect(focus_), static_cast<float>(S(4)), scale);
+        }
 
         // Overlay scrollbar
         RECT track, thumb;
@@ -653,6 +675,106 @@ void ShortcutsDialog::ExportShortcuts() {
 }
 
 // ===========================================================================
+// Keyboard focus and screen readers (a11y::Source)
+// ===========================================================================
+std::vector<ShortcutsDialog::HitResult> ShortcutsDialog::FocusTargets() const {
+    std::vector<HitResult> targets = { { Hit::Submit, 0 } };
+    if (editIndex_ >= 0) targets.push_back({ Hit::Cancel, 0 });
+    targets.push_back({ Hit::Import, 0 });
+    targets.push_back({ Hit::Export, 0 });
+    for (int i = 0; i < static_cast<int>(List().size()); i++) {
+        targets.push_back({ Hit::Toggle, i });
+        targets.push_back({ Hit::Row, i });
+        targets.push_back({ Hit::Delete, i });
+    }
+    return targets;
+}
+
+RECT ShortcutsDialog::TargetRect(const HitResult& t) const {
+    switch (t.kind) {
+        case Hit::Submit: return submitRect_;
+        case Hit::Cancel: return cancelRect_;
+        case Hit::Import: return importRect_;
+        case Hit::Export: return exportRect_;
+        default: break;
+    }
+    int top = listCard_.top + t.index * S(kRowH) - scrollPos_;
+    int midY = top + S(kRowH) / 2;
+    RECT del = { listCard_.right - S(16) - S(32), midY - S(16), listCard_.right - S(16), midY + S(16) };
+    if (t.kind == Hit::Delete) return del;
+    if (t.kind == Hit::Toggle) return { listCard_.left + S(12), midY - S(14), listCard_.left + S(60), midY + S(14) };
+    return { listCard_.left + S(68), top + S(6), del.left - S(4), top + S(kRowH) - S(6) };
+}
+
+int ShortcutsDialog::ItemCount() {
+    return static_cast<int>(FocusTargets().size());
+}
+
+a11y::Item ShortcutsDialog::GetItem(int index) {
+    a11y::Item item;
+    auto targets = FocusTargets();
+    if (index < 0 || index >= static_cast<int>(targets.size())) return item;
+    const HitResult& t = targets[index];
+    item.rect = TargetRect(t);
+    switch (t.kind) {
+        case Hit::Submit: item.name = editIndex_ >= 0 ? L"Lưu từ viết tắt" : L"Thêm từ viết tắt"; break;
+        case Hit::Cancel: item.name = L"Hủy sửa"; break;
+        case Hit::Import: item.name = L"Nhập từ file"; break;
+        case Hit::Export: item.name = L"Xuất ra file"; break;
+        case Hit::Toggle: {
+            const Shortcut& sc = List()[t.index];
+            item.role = a11y::Role::CheckBox;
+            item.checked = sc.enabled;
+            item.name = sc.trigger + L" thành " + sc.replacement;
+            break;
+        }
+        case Hit::Row: item.name = L"Sửa " + List()[t.index].trigger; break;
+        case Hit::Delete: item.name = L"Xóa " + List()[t.index].trigger; break;
+        default: break;
+    }
+    return item;
+}
+
+int ShortcutsDialog::FocusedItem() {
+    auto targets = FocusTargets();
+    for (size_t i = 0; i < targets.size(); i++) {
+        if (targets[i] == focus_) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+void ShortcutsDialog::FocusItem(int index) {
+    auto targets = FocusTargets();
+    if (index < 0 || index >= static_cast<int>(targets.size())) return;
+    focus_ = targets[index];
+    showFocus_ = true;
+    if (GetFocus() != hwnd_) SetFocus(hwnd_);  // Leave the text fields: keys now go to the window
+    if (focus_.kind == Hit::Toggle || focus_.kind == Hit::Row || focus_.kind == Hit::Delete) {
+        int top = focus_.index * S(kRowH);
+        int viewH = listCard_.bottom - listCard_.top;
+        if (top < scrollPos_) ScrollTo(top);
+        else if (top + S(kRowH) > scrollPos_ + viewH) ScrollTo(top + S(kRowH) - viewH);
+    }
+    InvalidateRect(hwnd_, nullptr, FALSE);
+    a11y::NotifyFocus(hwnd_, index);
+}
+
+void ShortcutsDialog::InvokeItem(int index) {
+    auto targets = FocusTargets();
+    if (index < 0 || index >= static_cast<int>(targets.size())) return;
+    HitResult t = targets[index];
+    Activate(t);
+    if (t.kind == Hit::Toggle) {
+        focus_ = t;
+        a11y::NotifyToggled(hwnd_, index, List()[t.index].enabled);
+    } else if (t.kind == Hit::Delete) {
+        auto after = FocusTargets();
+        FocusItem((std::min)(index, static_cast<int>(after.size()) - 1));
+    }
+    InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+// ===========================================================================
 // Window procedures
 // ===========================================================================
 LRESULT CALLBACK ShortcutsDialog::EditProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
@@ -670,7 +792,15 @@ LRESULT CALLBACK ShortcutsDialog::EditProc(HWND hwnd, UINT msg, WPARAM wParam, L
                 return 0;
             }
             if (wParam == VK_TAB) {
-                SetFocus(hwnd == d->triggerEdit_ ? d->replacementEdit_ : d->triggerEdit_);
+                // Tab order: trigger, replacement, then the window's items (and around again)
+                bool back = GetKeyState(VK_SHIFT) < 0;
+                if (hwnd == d->triggerEdit_) {
+                    if (back) d->FocusItem(d->ItemCount() - 1);
+                    else SetFocus(d->replacementEdit_);
+                } else {
+                    if (back) SetFocus(d->triggerEdit_);
+                    else d->FocusItem(0);
+                }
                 return 0;
             }
             break;
@@ -780,6 +910,8 @@ LRESULT CALLBACK ShortcutsDialog::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LP
             HitResult hit = d->HitTest(pt);
             d->hover_ = hit;
             if (!wasDragging && pressed.kind != Hit::None && hit == pressed) {
+                d->focus_ = hit;
+                d->showFocus_ = false;  // The ring is for keyboard use
                 d->Activate(hit);
             }
             InvalidateRect(hwnd, nullptr, FALSE);
@@ -812,9 +944,36 @@ LRESULT CALLBACK ShortcutsDialog::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LP
             return 0;
         }
 
-        case WM_KEYDOWN:
+        case WM_KEYDOWN: {
+            int focused = d->FocusedItem();
+            int count = d->ItemCount();
+            if (wParam == VK_TAB) {
+                // Past the last item: back to the text fields (and the reverse)
+                bool back = GetKeyState(VK_SHIFT) < 0;
+                if (!back && focused == count - 1) { d->showFocus_ = false; SetFocus(d->triggerEdit_); return 0; }
+                if (back && focused <= 0) { d->showFocus_ = false; SetFocus(d->replacementEdit_); return 0; }
+            }
+            // Delete removes the focused shortcut (its delete button is the item after its edit)
+            if (wParam == VK_DELETE && focused >= 0 && (d->focus_.kind == Hit::Toggle || d->focus_.kind == Hit::Row)) {
+                d->InvokeItem(focused + (d->focus_.kind == Hit::Toggle ? 2 : 1));
+                return 0;
+            }
+            if (a11y::HandleKey(d, wParam)) return 0;
             if (wParam == VK_ESCAPE) d->Hide();
             return 0;
+        }
+
+        case WM_GETOBJECT:
+            return a11y::OnGetObject(hwnd, wParam, lParam, d);
+
+        case WM_SETFOCUS:
+            if (!d->showFocus_) SetFocus(d->triggerEdit_);  // Activated by the mouse or Alt+Tab: type right away
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+
+        case WM_KILLFOCUS:
+            InvalidateRect(hwnd, nullptr, FALSE);
+            break;
 
         case WM_TIMER:
             if (wParam == kTimerStatus) {
@@ -855,6 +1014,7 @@ LRESULT CALLBACK ShortcutsDialog::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LP
 
         case WM_DESTROY:
             // Destroyed with its owner (Settings); Show() recreates it
+            a11y::Disconnect(hwnd);
             KillTimer(hwnd, kTimerStatus);
             UnregisterThemeWindow(hwnd);
             d->hwnd_ = nullptr;

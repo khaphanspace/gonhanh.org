@@ -2,12 +2,13 @@
 #include <windows.h>
 #include <string>
 #include <vector>
+#include "a11y.h"
 
 namespace gonhanh {
 
 // "Bảng gõ tắt" window: Fluent-styled list of text shortcuts with an add/edit form,
 // per-shortcut enable toggle, delete, and import/export. Changes apply immediately.
-class ShortcutsDialog {
+class ShortcutsDialog : public a11y::Source {
 public:
     static ShortcutsDialog& Instance();
     void Show(HWND owner = nullptr);
@@ -16,7 +17,7 @@ public:
 
 private:
     ShortcutsDialog() = default;
-    ~ShortcutsDialog();
+    ~ShortcutsDialog() override;
     ShortcutsDialog(const ShortcutsDialog&) = delete;
     ShortcutsDialog& operator=(const ShortcutsDialog&) = delete;
 
@@ -49,6 +50,16 @@ private:
     void ExportShortcuts();
     void SetStatus(const std::wstring& text, bool error);
 
+    // a11y::Source: Thêm/Lưu, Hủy, Nhập, Xuất, then per shortcut its toggle, edit and delete.
+    // The two text fields are native edits, before these in the Tab order.
+    int ItemCount() override;
+    a11y::Item GetItem(int index) override;
+    void InvokeItem(int index) override;
+    int FocusedItem() override;
+    void FocusItem(int index) override;
+    std::vector<HitResult> FocusTargets() const;
+    RECT TargetRect(const HitResult& target) const;
+
     // List scrolling
     RECT ListViewport() const;     // Visible list area (client coordinates)
     int ListContentHeight() const;
@@ -77,6 +88,9 @@ private:
     RECT importRect_ = {}, exportRect_ = {};
     RECT formCard_ = {}, triggerField_ = {}, replacementField_ = {}, submitRect_ = {}, cancelRect_ = {};
     RECT listCard_ = {};
+
+    HitResult focus_;
+    bool showFocus_ = false;
 
     // Mouse state
     HitResult hover_, pressed_;

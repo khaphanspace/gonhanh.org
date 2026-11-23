@@ -2,13 +2,15 @@
 #include <windows.h>
 #include <cstdint>
 #include <vector>
+#include "a11y.h"
 
 namespace gonhanh {
 
 // Settings window: fully custom-painted (Direct2D/DirectWrite), Windows 11 (Fluent) styled
 // with a Mica backdrop where available.
 // Sidebar with app info and links + scrollable page of grouped setting cards.
-class SettingsWindow {
+// Keyboard and screen readers: implements a11y::Source over its rows, Telex/VNI and sidebar links.
+class SettingsWindow : public a11y::Source {
 public:
     static SettingsWindow& Instance();
     void Show();
@@ -21,7 +23,7 @@ public:
 
 private:
     SettingsWindow() = default;
-    ~SettingsWindow();
+    ~SettingsWindow() override;
     SettingsWindow(const SettingsWindow&) = delete;
     SettingsWindow& operator=(const SettingsWindow&) = delete;
 
@@ -61,6 +63,15 @@ private:
     bool ScrollbarGeometry(RECT& track, RECT& thumb) const;
     bool SyncToggleAnim(bool snap);  // returns true while any toggle is still moving
 
+    // a11y::Source
+    int ItemCount() override;
+    a11y::Item GetItem(int index) override;
+    void InvokeItem(int index) override;
+    int FocusedItem() override;
+    void FocusItem(int index) override;
+    std::vector<HitResult> FocusTargets() const;  // Interactive parts in Tab order
+    RECT TargetRect(const HitResult& target) const;  // Client coordinates
+
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
     HWND hwnd_ = nullptr;
@@ -84,6 +95,10 @@ private:
     RECT authorLinkRect_ = {};
     RECT communityLinkRect_ = {};
     RECT updateBadgeRect_ = {};
+
+    // Keyboard focus: the focused part, drawn with a focus ring after keyboard use only
+    HitResult focus_;
+    bool showFocus_ = false;
 
     // Mouse state
     HitResult hover_;

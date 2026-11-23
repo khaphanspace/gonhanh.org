@@ -37,6 +37,10 @@ install) with a C++20 Win32 front end and the shared Rust engine linked in as a 
   runs elevated with no prompt; task starts carry `--from-task` so a standard user (whose highest
   run level isn't elevated) doesn't loop. A second launch opens Settings through the control
   message, which UIPI lets through to an elevated instance
+- **Keyboard and screen readers** (`a11y.cpp`): Settings, Bảng gõ tắt and Ứng dụng đã nhớ work with
+  Tab / Shift+Tab or the arrow keys, Space / Enter and Esc (Delete removes a shortcut or forgets an
+  app), with a focus ring after keyboard use; their parts are exposed to UI Automation (names,
+  check boxes with their state, buttons, links), so Narrator and NVDA can read and operate them
 - Per-monitor DPI aware, toggle sound
 
 ## Performance

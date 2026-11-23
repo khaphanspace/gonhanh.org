@@ -98,6 +98,8 @@ void FillSvgPath(const char* d, float viewBox, const RECT& rect, ARGB color);
 
 // Windows 11 toggle switch (40x20 logical). progress: 0 = off, 1 = on.
 void DrawToggle(int x, int y, float scale, float progress, bool hover, bool pressed);
+// Keyboard focus ring around `r` (client px), like Windows' focus visual
+void DrawFocusRing(const RECT& r, float radius, float scale);
 
 int ClientWidth(HWND hwnd);
 int ClientHeight(HWND hwnd);

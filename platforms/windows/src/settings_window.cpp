@@ -652,6 +652,39 @@ void SettingsWindow::PaintSidebar() {
             pal.textTertiary, kCenter);
 }
 
+// A row's second line (also its help text for screen readers); `warn`: show it as a warning
+static std::wstring RowSubtitle(const RowDef& def, bool* warn) {
+    *warn = false;
+    switch (def.kind) {
+        case RowKind::Shortcuts: {
+            auto [enabled, total] = Settings::Instance().GetShortcutsCount();
+            return std::to_wstring(enabled) + L"/" + std::to_wstring(total) + L" đang bật";
+        }
+        case RowKind::CliPath:
+            switch (g_cliPath.state) {
+                case CliPathState::Missing: return L"Không thấy bin\\gonhanh.exe cạnh app";
+                case CliPathState::Off: return L"Dùng gonhanh vi, gonhanh en trong terminal";
+                case CliPathState::On: return L"Đã thêm vào PATH, mở terminal mới";
+                case CliPathState::OtherCopy: return L"PATH đang trỏ tới bản Gõ Nhanh khác";
+            }
+            return {};
+        case RowKind::PerAppList: {
+            size_t n = PerAppMode::Instance().Count();
+            return n == 0 ? L"Chưa có: bật/tắt trong một app để nó nhớ"
+                          : std::to_wstring(n) + L" ứng dụng · bấm để xem, đổi hoặc quên";
+        }
+        case RowKind::Elevated: return ElevatedSubtitle();
+        case RowKind::Hotkey:
+            *warn = !g_hotkeyRecording && (!g_hotkeyError.empty() || !g_hotkeyWarning.empty());
+            return g_hotkeyRecording         ? L"Esc để hủy · Backspace về Ctrl+Space"
+                   : !g_hotkeyError.empty()   ? g_hotkeyError
+                   : !g_hotkeyWarning.empty() ? L"⚠ " + g_hotkeyWarning
+                                              : L"Bấm để đổi phím tắt";
+        case RowKind::Advanced: return g_showAdvanced ? L"Thu gọn" : L"Quy tắc gõ, nhớ theo app, quyền quản trị…";
+        default: return def.subtitle ? def.subtitle : L"";
+    }
+}
+
 void SettingsWindow::PaintSettings() {
     const Palette& pal = Pal();
     float scale = dpi_ / 96.0f;
@@ -698,35 +731,8 @@ void SettingsWindow::PaintSettings() {
             bool chevronOnly = def.kind == RowKind::Shortcuts || def.kind == RowKind::Advanced ||
                                def.kind == RowKind::PerAppList;
             int textRight = row.right - S(chevronOnly ? 48 : 200);
-            std::wstring subtitle;
             bool subtitleWarn = false;  // Shown in the warning color
-            if (def.kind == RowKind::Shortcuts) {
-                auto [enabled, total] = Settings::Instance().GetShortcutsCount();
-                subtitle = std::to_wstring(enabled) + L"/" + std::to_wstring(total) + L" đang bật";
-            } else if (def.kind == RowKind::CliPath) {
-                switch (g_cliPath.state) {
-                    case CliPathState::Missing: subtitle = L"Không thấy bin\\gonhanh.exe cạnh app"; break;
-                    case CliPathState::Off: subtitle = L"Dùng gonhanh vi, gonhanh en trong terminal"; break;
-                    case CliPathState::On: subtitle = L"Đã thêm vào PATH, mở terminal mới"; break;
-                    case CliPathState::OtherCopy: subtitle = L"PATH đang trỏ tới bản Gõ Nhanh khác"; break;
-                }
-            } else if (def.kind == RowKind::PerAppList) {
-                size_t n = PerAppMode::Instance().Count();
-                subtitle = n == 0 ? L"Chưa có: bật/tắt trong một app để nó nhớ"
-                                  : std::to_wstring(n) + L" ứng dụng · bấm để xem, đổi hoặc quên";
-            } else if (def.kind == RowKind::Elevated) {
-                subtitle = ElevatedSubtitle();
-            } else if (def.kind == RowKind::Hotkey) {
-                subtitle = g_hotkeyRecording         ? L"Esc để hủy · Backspace về Ctrl+Space"
-                           : !g_hotkeyError.empty()   ? g_hotkeyError
-                           : !g_hotkeyWarning.empty() ? L"⚠ " + g_hotkeyWarning
-                                                      : L"Bấm để đổi phím tắt";
-                subtitleWarn = !g_hotkeyRecording && (!g_hotkeyError.empty() || !g_hotkeyWarning.empty());
-            } else if (def.kind == RowKind::Advanced) {
-                subtitle = g_showAdvanced ? L"Thu gọn" : L"Quy tắc gõ, nhớ theo app, quyền quản trị…";
-            } else if (def.subtitle) {
-                subtitle = def.subtitle;
-            }
+            std::wstring subtitle = RowSubtitle(def, &subtitleWarn);
             int midY = (row.top + row.bottom) / 2;
             if (subtitle.empty()) {
                 DrawStr(def.title, { textLeft, row.top, textRight, row.bottom }, titleFont, pal.text);
@@ -816,6 +822,12 @@ void SettingsWindow::PaintSettings() {
         PopClip();
         // Card outline on top of the row fills
         FillRound(card, radius, 0, pal.cardStroke);
+    }
+
+    // Keyboard focus ring (only after keyboard use, like Windows), over everything else
+    if (showFocus_ && GetFocus() == hwnd_ && focus_.kind != Hit::None) {
+        RECT r = TargetRect(focus_);
+        if (!IsRectEmpty(&r)) DrawFocusRing(r, static_cast<float>(S(4)), scale);
     }
 
     // Overlay scrollbar (thin, widens on hover / drag)
@@ -911,6 +923,126 @@ void SettingsWindow::Activate(const HitResult& hit) {
         case Hit::UpdateBadge: OnUpdateBadge(); break;
         default: break;
     }
+}
+
+// ===========================================================================
+// Keyboard focus and screen readers (a11y::Source)
+// ===========================================================================
+std::vector<SettingsWindow::HitResult> SettingsWindow::FocusTargets() const {
+    std::vector<HitResult> targets;
+    for (const auto& group : kGroups) {
+        if (!GroupVisible(group)) continue;
+        for (int i = group.first; i < group.first + group.count; i++) {
+            if (kRows[i].kind == RowKind::Method) {
+                targets.push_back({ Hit::Segment, 0 });
+                targets.push_back({ Hit::Segment, 1 });
+            } else if (RowClickable(kRows[i])) {
+                targets.push_back({ Hit::Row, i });
+            }
+        }
+    }
+    if (!IsRectEmpty(&updateBadgeRect_)) targets.push_back({ Hit::UpdateBadge, 0 });
+    for (int i = 0; i < 3; i++) targets.push_back({ Hit::Link, i });
+    targets.push_back({ Hit::AuthorLink, 0 });
+    targets.push_back({ Hit::CommunityLink, 0 });
+    return targets;
+}
+
+RECT SettingsWindow::TargetRect(const HitResult& t) const {
+    RECT r = {};
+    switch (t.kind) {
+        case Hit::Row: r = rowRects_[t.index]; OffsetRect(&r, 0, -scrollPos_); break;
+        case Hit::Segment: r = segmentRects_[t.index]; OffsetRect(&r, 0, -scrollPos_); break;
+        case Hit::Link: r = linkRects_[t.index]; break;
+        case Hit::AuthorLink: r = authorLinkRect_; break;
+        case Hit::CommunityLink: r = communityLinkRect_; break;
+        case Hit::UpdateBadge: r = updateBadgeRect_; break;
+        default: break;
+    }
+    return r;
+}
+
+int SettingsWindow::ItemCount() {
+    return static_cast<int>(FocusTargets().size());
+}
+
+a11y::Item SettingsWindow::GetItem(int index) {
+    a11y::Item item;
+    auto targets = FocusTargets();
+    if (index < 0 || index >= static_cast<int>(targets.size())) return item;
+    const HitResult& t = targets[index];
+    item.rect = TargetRect(t);
+    switch (t.kind) {
+        case Hit::Row: {
+            const RowDef& def = kRows[t.index];
+            bool warn = false;
+            item.name = def.title;
+            if (def.kind == RowKind::Hotkey) {
+                item.name += L": " + hotkey::ToString(Settings::Instance().toggleHotkey);
+            }
+            item.help = RowSubtitle(def, &warn);
+            if (RowIsToggle(def)) {
+                item.role = a11y::Role::CheckBox;
+                item.checked = ToggleValue(t.index);
+            }
+            break;
+        }
+        case Hit::Segment:
+            item.name = std::wstring(L"Kiểu gõ ") + (t.index == 0 ? L"Telex" : L"VNI");
+            if (Settings::Instance().method == t.index) item.name += L", đang chọn";
+            break;
+        case Hit::UpdateBadge:
+            item.name = L"Có bản mới " + UpdateChecker::Instance().GetLatestVersion();
+            break;
+        case Hit::Link: {
+            const wchar_t* names[] = { L"Ủng hộ", L"Báo lỗi", L"GitHub" };
+            item.name = names[t.index];
+            item.role = a11y::Role::Link;
+            break;
+        }
+        case Hit::AuthorLink: item.name = L"Kha Phan"; item.role = a11y::Role::Link; break;
+        case Hit::CommunityLink: item.name = L"Cộng đồng đóng góp"; item.role = a11y::Role::Link; break;
+        default: break;
+    }
+    return item;
+}
+
+int SettingsWindow::FocusedItem() {
+    auto targets = FocusTargets();
+    for (size_t i = 0; i < targets.size(); i++) {
+        if (targets[i] == focus_) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+void SettingsWindow::FocusItem(int index) {
+    auto targets = FocusTargets();
+    if (index < 0 || index >= static_cast<int>(targets.size())) return;
+    focus_ = targets[index];
+    showFocus_ = true;
+    // Keep a focused row in view
+    if (focus_.kind == Hit::Row || focus_.kind == Hit::Segment) {
+        RECT r = focus_.kind == Hit::Row ? rowRects_[focus_.index] : segmentRects_[focus_.index];
+        int viewH = ClientHeight(hwnd_);
+        if (r.top - S(8) < scrollPos_) ScrollTo(r.top - S(8));
+        else if (r.bottom + S(8) > scrollPos_ + viewH) ScrollTo(r.bottom + S(8) - viewH);
+    }
+    InvalidateRect(hwnd_, nullptr, FALSE);
+    a11y::NotifyFocus(hwnd_, index);
+}
+
+void SettingsWindow::InvokeItem(int index) {
+    auto targets = FocusTargets();
+    if (index < 0 || index >= static_cast<int>(targets.size())) return;
+    HitResult t = targets[index];
+    focus_ = t;
+    Activate(t);
+    if (t.kind == Hit::Row && RowIsToggle(kRows[t.index])) {
+        a11y::NotifyToggled(hwnd_, index, ToggleValue(t.index));
+    } else if (t.kind == Hit::Segment) {
+        a11y::NotifyFocus(hwnd_, index);  // Announce the new choice
+    }
+    InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
 void SettingsWindow::ToggleRow(int row) {
@@ -1135,11 +1267,22 @@ LRESULT CALLBACK SettingsWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPA
             HitResult hit = w->HitTest(pt);
             w->hover_ = hit;
             if (!wasDragging && pressed.kind != Hit::None && hit == pressed) {
+                // Tab continues from what was clicked; the ring stays hidden for mouse use
+                if (hit.kind != Hit::Scrollbar) w->focus_ = hit;
+                w->showFocus_ = false;
                 w->Activate(hit);
             }
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         }
+
+        case WM_GETOBJECT:
+            return a11y::OnGetObject(hwnd, wParam, lParam, w);
+
+        case WM_SETFOCUS:
+        case WM_KILLFOCUS:
+            InvalidateRect(hwnd, nullptr, FALSE);  // Focus ring
+            break;
 
         case WM_SETCURSOR:
             if (LOWORD(lParam) == HTCLIENT) {
@@ -1162,14 +1305,12 @@ LRESULT CALLBACK SettingsWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPA
         }
 
         case WM_KEYDOWN: {
+            // Tab / arrows move the focus, Space / Enter activate (a11y::HandleKey)
+            if (a11y::HandleKey(w, wParam)) return 0;
             int page = ClientHeight(hwnd) - w->S(80);
             switch (wParam) {
-                case VK_UP: w->ScrollTo(w->scrollPos_ - w->S(48)); break;
-                case VK_DOWN: w->ScrollTo(w->scrollPos_ + w->S(48)); break;
                 case VK_PRIOR: w->ScrollTo(w->scrollPos_ - page); break;
                 case VK_NEXT: w->ScrollTo(w->scrollPos_ + page); break;
-                case VK_HOME: w->ScrollTo(0); break;
-                case VK_END: w->ScrollTo(w->contentHeight_); break;
             }
             if (wParam == VK_ESCAPE) w->Hide();
             return 0;
@@ -1251,6 +1392,7 @@ LRESULT CALLBACK SettingsWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPA
             return 0;
 
         case WM_DESTROY:
+            a11y::Disconnect(hwnd);
             KillTimer(hwnd, kTimerUpdate);
             KillTimer(hwnd, kTimerAnim);
             UnregisterThemeWindow(hwnd);
