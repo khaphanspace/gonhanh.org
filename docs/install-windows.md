@@ -20,7 +20,7 @@ Windows không cho chương trình chạy quyền thường gửi phím vào c�
 |----------|---------|
 | Click icon ⚡ ở khay | Chuyển tiếng Việt ↔ tiếng Anh (icon có màu = tiếng Việt, xám = tiếng Anh) |
 | `Ctrl` + `Space` | Chuyển tiếng Việt ↔ tiếng Anh. Đổi được trong Cài đặt: bấm dòng **Bật/tắt tiếng Việt** rồi nhấn tổ hợp mới, ví dụ `Alt` + `Z`, hoặc chỉ `Ctrl` + `Shift` (nhấn cùng lúc rồi thả). `Esc` để hủy, `Backspace` để về `Ctrl` + `Space` |
-| Click phải icon | Menu: bật tiếng Việt, kiểu gõ Telex/VNI, Cài đặt, Thoát |
+| Click phải icon | Menu: bật tiếng Việt, kiểu gõ Telex/VNI, **Theo ứng dụng** (các app đã nhớ trạng thái: bấm để đổi, hoặc quên một app/tất cả; cũng mở được từ Cài đặt → Tùy chọn nâng cao → Ứng dụng đã nhớ), Cài đặt, Thoát |
 | Rê chuột lên icon | Xem chế độ hiện tại, ví dụ "Tiếng Việt (Telex)" |
 
 **Cài đặt** chỉ hiện các mục cơ bản: bật/tắt tiếng Việt, kiểu gõ (Telex/VNI), khởi động cùng Windows, phím tắt bật/tắt và **Bảng gõ tắt** (thêm, sửa, bật/tắt, nhập/xuất file). Bấm **Tùy chọn nâng cao** để hiện thêm: gõ W thành Ư, gõ `[ ]` thành Ơ Ư, tự khôi phục tiếng Anh, đặt dấu kiểu mới, phụ âm ngoại, tự viết hoa đầu câu, nhớ trạng thái theo ứng dụng, âm thanh, dòng lệnh `gonhanh` và tự kiểm tra bản mới. Gõ Nhanh nhớ lần sau mở hay thu gọn phần này.

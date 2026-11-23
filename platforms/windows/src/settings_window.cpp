@@ -7,6 +7,7 @@
 #include "ime_state.h"
 #include "cli_path.h"
 #include "autostart.h"
+#include "per_app.h"
 #include "hotkey.h"
 #include "keyboard_hook.h"
 #include <shellapi.h>
@@ -78,7 +79,7 @@ const wchar_t* kUrlContributors = L"https://github.com/khaphanspace/gonhanh.org/
 // ---------------------------------------------------------------------------
 // CliPath: a toggle backed by the user's PATH instead of a Settings field
 // Advanced: shows / hides the advanced groups
-enum class RowKind { Toggle, Method, Hotkey, Shortcuts, CliPath, Advanced, Elevated };
+enum class RowKind { Toggle, Method, Hotkey, Shortcuts, CliPath, Advanced, Elevated, PerAppList };
 
 struct RowDef {
     RowKind kind;
@@ -117,6 +118,7 @@ const RowDef kRows[] = {
     { RowKind::Toggle,    L"Tự viết hoa đầu câu",     nullptr, &Settings::autoCapitalize, false },
     // Hệ thống
     { RowKind::Toggle,    L"Nhớ trạng thái theo app", L"Tự bật/tắt khi chuyển ứng dụng", &Settings::perApp, false },
+    { RowKind::PerAppList, L"Ứng dụng đã nhớ",        nullptr, nullptr, false },
     { RowKind::Toggle,    L"Âm thanh khi bật/tắt",    nullptr, &Settings::sound, false },
     { RowKind::Elevated,  L"Chạy với quyền quản trị", nullptr, nullptr, false },
     { RowKind::CliPath,   L"Dòng lệnh gonhanh",       nullptr, nullptr, false },
@@ -130,7 +132,7 @@ const GroupDef kGroups[] = {
     { L"Nâng cao", 5, 1, false },
     { L"Gõ", 6, 3, true },
     { L"Quy tắc gõ", 9, 3, true },
-    { L"Hệ thống", 12, 5, true },
+    { L"Hệ thống", 12, 6, true },
 };
 
 // "Tùy chọn nâng cao" open or closed, kept in HKCU\Software\GoNhanh\ShowAdvanced (a window
@@ -195,11 +197,12 @@ bool RowIsToggle(const RowDef& row) {
 bool RowHasSubtitle(const RowDef& row) {
     return row.subtitle != nullptr || row.kind == RowKind::Shortcuts || row.kind == RowKind::CliPath ||
            row.kind == RowKind::Advanced || row.kind == RowKind::Elevated ||
-           row.kind == RowKind::Hotkey;
+           row.kind == RowKind::Hotkey || row.kind == RowKind::PerAppList;
 }
 
 bool RowClickable(const RowDef& row) {
     if (row.kind == RowKind::CliPath) return g_cliPath.available;
+    if (row.kind == RowKind::PerAppList) return PerAppMode::Instance().Count() > 0;
     return row.kind == RowKind::Toggle || row.kind == RowKind::Shortcuts || row.kind == RowKind::Advanced ||
            row.kind == RowKind::Elevated || row.kind == RowKind::Hotkey;
 }
@@ -668,7 +671,8 @@ void SettingsWindow::PaintSettings() {
             // Title + optional subtitle
             int textLeft = row.left + S(kRowPadX);
             // Room for the right-hand control; rows that end in a chevron only need a little
-            bool chevronOnly = def.kind == RowKind::Shortcuts || def.kind == RowKind::Advanced;
+            bool chevronOnly = def.kind == RowKind::Shortcuts || def.kind == RowKind::Advanced ||
+                               def.kind == RowKind::PerAppList;
             int textRight = row.right - S(chevronOnly ? 48 : 200);
             std::wstring subtitle;
             if (def.kind == RowKind::Shortcuts) {
@@ -681,6 +685,10 @@ void SettingsWindow::PaintSettings() {
                     case CliPathState::On: subtitle = L"Đã thêm vào PATH, mở terminal mới"; break;
                     case CliPathState::OtherCopy: subtitle = L"PATH đang trỏ tới bản Gõ Nhanh khác"; break;
                 }
+            } else if (def.kind == RowKind::PerAppList) {
+                size_t n = PerAppMode::Instance().Count();
+                subtitle = n == 0 ? L"Chưa có: bật/tắt trong một app để nó nhớ"
+                                  : std::to_wstring(n) + L" ứng dụng · bấm để xem, đổi, quên";
             } else if (def.kind == RowKind::Elevated) {
                 subtitle = ElevatedSubtitle();
             } else if (def.kind == RowKind::Hotkey) {
@@ -765,6 +773,9 @@ void SettingsWindow::PaintSettings() {
                     }
                     break;
                 }
+                case RowKind::PerAppList:
+                    if (!RowClickable(def)) break;
+                    [[fallthrough]];
                 case RowKind::Shortcuts:
                     DrawGlyph(kIcoChevron, { controlRight - S(16), row.top, controlRight, row.bottom },
                               smallIconFont, pal.textSecondary);
@@ -840,6 +851,13 @@ void SettingsWindow::Activate(const HitResult& hit) {
                 Refresh();
             } else if (kRows[hit.index].kind == RowKind::Shortcuts) {
                 ShortcutsDialog::Instance().Show(hwnd_);
+            } else if (kRows[hit.index].kind == RowKind::PerAppList) {
+                // The same list as the tray's "Theo ứng dụng", under the row's right edge
+                RECT row = rowRects_[hit.index];
+                POINT pt = { row.right - S(kRowPadX), row.bottom - scrollPos_ };
+                ClientToScreen(hwnd_, &pt);
+                SystemTray::Instance().ShowPerAppMenu(hwnd_, pt);
+                Refresh();
             } else if (kRows[hit.index].kind == RowKind::Elevated) {
                 // On but without rights (e.g. the task lost its run level): a click asks UAC again
                 // instead of turning it off

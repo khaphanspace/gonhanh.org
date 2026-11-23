@@ -12,7 +12,9 @@ install) with a C++20 Win32 front end and the shared Rust engine linked in as a 
   hook (keys are swallowed meanwhile; Esc cancels, Backspace restores Ctrl+Space). A key needs
   Ctrl, Alt or Win; a modifier-only hotkey such as Ctrl+Shift fires when its keys are released
   with nothing else pressed in between. Stored as `ToggleHotkey` (vk | modifier bits)
-- **Per-app mode**: remembers Vietnamese/English per application
+- **Per-app mode**: remembers Vietnamese/English per application. The tray menu "Theo ứng dụng" and
+  Settings → "Ứng dụng đã nhớ" list the remembered apps: click one to switch its state, or forget
+  one / all (`per_app.cpp`, `SystemTray::ShowPerAppMenu`)
 - **Windows 11 look**: Mica backdrop, Fluent cards and toggles, follows light/dark mode and the
   system accent color live; tray menu follows the theme
 - **Offline by default**: no network access unless "Tự kiểm tra bản mới" is turned on

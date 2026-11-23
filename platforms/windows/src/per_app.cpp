@@ -1,5 +1,6 @@
 #include "per_app.h"
 #include "settings.h"
+#include <algorithm>
 
 namespace gonhanh {
 
@@ -114,6 +115,44 @@ void PerAppMode::TrackApp(const std::wstring& appName) {
     EnterCriticalSection(&lock_);
     currentApp_ = appName;
     LeaveCriticalSection(&lock_);
+}
+
+std::wstring PerAppMode::CurrentApp() {
+    EnterCriticalSection(&lock_);
+    std::wstring app = currentApp_;
+    LeaveCriticalSection(&lock_);
+    return app;
+}
+
+std::vector<std::pair<std::wstring, bool>> PerAppMode::Apps() {
+    EnterCriticalSection(&lock_);
+    std::vector<std::pair<std::wstring, bool>> apps(appStates_.begin(), appStates_.end());
+    LeaveCriticalSection(&lock_);
+    std::sort(apps.begin(), apps.end(),
+              [](const auto& a, const auto& b) { return _wcsicmp(a.first.c_str(), b.first.c_str()) < 0; });
+    return apps;
+}
+
+size_t PerAppMode::Count() {
+    EnterCriticalSection(&lock_);
+    size_t n = appStates_.size();
+    LeaveCriticalSection(&lock_);
+    return n;
+}
+
+void PerAppMode::Forget(const std::wstring& appName) {
+    EnterCriticalSection(&lock_);
+    appStates_.erase(appName);
+    LeaveCriticalSection(&lock_);
+    // Save() only writes the apps still in the map: remove the value itself
+    RegDeleteKeyValueW(HKEY_CURRENT_USER, APP_STATES_KEY, appName.c_str());
+}
+
+void PerAppMode::ForgetAll() {
+    EnterCriticalSection(&lock_);
+    appStates_.clear();
+    LeaveCriticalSection(&lock_);
+    RegDeleteKeyW(HKEY_CURRENT_USER, APP_STATES_KEY);
 }
 
 void PerAppMode::SwitchToApp(const std::wstring& appName) {

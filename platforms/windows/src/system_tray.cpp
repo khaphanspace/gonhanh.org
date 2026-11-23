@@ -3,6 +3,9 @@
 #include "settings.h"
 #include "ime_state.h"
 #include "hotkey.h"
+#include "per_app.h"
+#include "settings_window.h"
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -209,6 +212,13 @@ void SystemTray::ShowMenu() {
                 IDM_VNI, L"VNI");
     AppendMenuW(menu, MF_STRING | MF_POPUP, (UINT_PTR)methodMenu, L"Ki\x1EC3u g\x00F5");
 
+    // Per-app memory: what each app remembers, to change or forget
+    if (settings.perApp) {
+        HMENU appsMenu = CreatePopupMenu();
+        AppendPerAppItems(appsMenu);
+        AppendMenuW(menu, MF_STRING | MF_POPUP, (UINT_PTR)appsMenu, L"Theo \x1EE9ng d\x1EE5ng");
+    }
+
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
 
     // Settings (app info and links live in its sidebar), Exit
@@ -225,12 +235,95 @@ void SystemTray::ShowMenu() {
     // Required for proper menu behavior
     SetForegroundWindow(hwnd_);
 
-    // Show menu
-    TrackPopupMenu(menu, TPM_BOTTOMALIGN | TPM_LEFTALIGN,
-                   pt.x, pt.y, 0, hwnd_, NULL);
-
-    // Clean up
+    // Show menu; per-app items are handled here, the rest goes to the main window as before
+    UINT cmd = TrackPopupMenu(menu, TPM_BOTTOMALIGN | TPM_LEFTALIGN | TPM_RETURNCMD, pt.x, pt.y, 0, hwnd_, NULL);
     DestroyMenu(menu);
+    if (cmd && !HandlePerAppCommand(cmd, hwnd_)) {
+        PostMessageW(hwnd_, WM_COMMAND, cmd, 0);
+    }
+}
+
+namespace {
+constexpr UINT kIdAppFirst = 2000;   // + index in menuApps_: switch that app's state
+constexpr UINT kIdAppLast = 2899;
+constexpr UINT kIdForgetCurrent = 2998;
+constexpr UINT kIdForgetAll = 2999;
+
+// "Code.exe" -> "Code"
+std::wstring AppLabel(const std::wstring& exe) {
+    if (exe.size() > 4 && _wcsicmp(exe.c_str() + exe.size() - 4, L".exe") == 0) return exe.substr(0, exe.size() - 4);
+    return exe;
+}
+}  // namespace
+
+void SystemTray::AppendPerAppItems(HMENU menu) {
+    auto& perApp = PerAppMode::Instance();
+    menuApps_.clear();
+    auto apps = perApp.Apps();
+    if (apps.empty()) {
+        AppendMenuW(menu, MF_STRING | MF_GRAYED, 0,
+                    L"Ch\x01B0\x61 nh\x1EDB \x1EE9ng d\x1EE5ng n\x00E0o (b\x1EADt/t\x1EAFt trong app \x0111\x1EC3 nh\x1EDB)");
+        return;
+    }
+    // Checked = Vietnamese in that app; clicking switches it
+    for (const auto& [app, enabled] : apps) {
+        if (menuApps_.size() > kIdAppLast - kIdAppFirst) break;
+        AppendMenuW(menu, MF_STRING | (enabled ? MF_CHECKED : 0), kIdAppFirst + static_cast<UINT>(menuApps_.size()),
+                    AppLabel(app).c_str());
+        menuApps_.push_back(app);
+    }
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    std::wstring current = perApp.CurrentApp();
+    bool currentKnown = std::any_of(apps.begin(), apps.end(), [&](const auto& a) { return a.first == current; });
+    if (currentKnown) {
+        std::wstring label = L"Qu\x00EAn " + AppLabel(current);
+        AppendMenuW(menu, MF_STRING, kIdForgetCurrent, label.c_str());
+    }
+    AppendMenuW(menu, MF_STRING, kIdForgetAll, L"Qu\x00EAn t\x1EA5t c\x1EA3");
+}
+
+bool SystemTray::HandlePerAppCommand(UINT cmd, HWND owner) {
+    auto& perApp = PerAppMode::Instance();
+    if (cmd >= kIdAppFirst && cmd <= kIdAppLast) {
+        size_t i = cmd - kIdAppFirst;
+        if (i >= menuApps_.size()) return true;
+        const std::wstring& app = menuApps_[i];
+        bool enabled = perApp.GetAppState(app);
+        if (Settings::Instance().perApp && app == perApp.CurrentApp()) {
+            SetVietnameseEnabled(!enabled);  // The app in use: switch now (also saves it for the app)
+        } else {
+            perApp.SetAppState(app, !enabled);  // Applies next time that app comes to the front
+            SettingsWindow::Instance().Refresh();
+        }
+        return true;
+    }
+    if (cmd == kIdForgetCurrent) {
+        perApp.Forget(perApp.CurrentApp());
+        SettingsWindow::Instance().Refresh();
+        return true;
+    }
+    if (cmd == kIdForgetAll) {
+        std::wstring text = L"Qu\x00EAn tr\x1EA1ng th\x00E1i \x0111\x00E3 nh\x1EDB c\x1EE7\x61 " +
+                            std::to_wstring(perApp.Count()) +
+                            L" \x1EE9ng d\x1EE5ng? C\x00E1\x63 app s\x1EBD theo tr\x1EA1ng th\x00E1i hi\x1EC7n t\x1EA1i "
+                            L"cho \x0111\x1EBFn khi b\x1EA1n b\x1EADt/t\x1EAFt l\x1EA1i trong t\x1EEBng app.";
+        if (MessageBoxW(owner, text.c_str(), L"G\x00F5 Nhanh", MB_YESNO | MB_ICONQUESTION) == IDYES) {
+            perApp.ForgetAll();
+            SettingsWindow::Instance().Refresh();
+        }
+        return true;
+    }
+    return false;
+}
+
+void SystemTray::ShowPerAppMenu(HWND owner, POINT pt) {
+    PrepareMenuTheme(owner);
+    HMENU menu = CreatePopupMenu();
+    if (!menu) return;
+    AppendPerAppItems(menu);
+    UINT cmd = TrackPopupMenu(menu, TPM_TOPALIGN | TPM_RIGHTALIGN | TPM_RETURNCMD, pt.x, pt.y, 0, owner, nullptr);
+    DestroyMenu(menu);
+    if (cmd) HandlePerAppCommand(cmd, owner);
 }
 
 void SystemTray::HandleMessage(WPARAM wParam, LPARAM lParam) {
