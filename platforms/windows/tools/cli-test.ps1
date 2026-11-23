@@ -19,7 +19,7 @@ $env:GONHANH_TEST_INPUT = "1"
 $PublishDir = (Resolve-Path $PublishDir).Path
 $App = Join-Path $PublishDir "GoNhanh.exe"
 $Cli = Join-Path $PublishDir "bin\gonhanh.exe"
-$Readme = Join-Path $PublishDir "bin\README.txt"
+$Readme = Join-Path $PublishDir "README.txt"
 foreach ($f in $App, $Cli, $Readme) { if (-not (Test-Path $f)) { throw "Not found: $f (build first)" } }
 
 $script:failures = 0
@@ -99,10 +99,10 @@ try {
     if ($v -match '^Gõ Nhanh v\d+\.\d+\.\d+$') { Write-Host "  ok    version format ($v)" }
     else { $script:failures++; Write-Host "  FAIL  version format: '$v'" -ForegroundColor Red }
 
-    # bin holds only gonhanh.exe and README.txt (it goes on PATH: no other command names)
+    # bin holds only gonhanh.exe (it goes on PATH: no other command names); README.txt is outside
     $script:checks++
     $binFiles = (Get-ChildItem (Split-Path $Cli) -File | ForEach-Object Name | Sort-Object) -join ','
-    if ($binFiles -eq "gonhanh.exe,README.txt") { Write-Host "  ok    bin contents ($binFiles)" }
+    if ($binFiles -eq "gonhanh.exe") { Write-Host "  ok    bin contents ($binFiles)" }
     else { $script:failures++; Write-Host "  FAIL  bin contents '$binFiles'" -ForegroundColor Red }
 
     # Tab completion: load the script into a clean PowerShell and ask it to complete

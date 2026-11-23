@@ -137,7 +137,7 @@ if(MSVC)
 endif()
 
 # Command line tool `gonhanh` (issue #433): a tiny console exe that talks to the running app. It
-# goes to bin/ with its README.txt: Windows file names are case-insensitive, so next to
+# goes to bin/ on its own: Windows file names are case-insensitive, so next to
 # GoNhanh.exe it would be the app itself, and adding bin/ to PATH exposes only `gonhanh`.
 # (No short `gn` alias: Google's gn build tool, on PATH for Chromium developers, has that name.)
 add_executable(gonhanh-cli cli/gonhanh_cli.cpp cli/gonhanh.rc)
@@ -158,8 +158,9 @@ if(MSVC)
     target_compile_options(gonhanh-cli PRIVATE /utf-8 /O1 /GL)
     target_link_options(gonhanh-cli PRIVATE /LTCG /OPT:REF /OPT:ICF)
 endif()
-add_custom_command(TARGET gonhanh-cli POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/cli/README.txt $<TARGET_FILE_DIR:gonhanh-cli>/README.txt
+# The package's guide goes next to GoNhanh.exe, where people look first; bin\ keeps only gonhanh.exe
+add_custom_command(TARGET gonhanh POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/package/README.txt $<TARGET_FILE_DIR:gonhanh>/README.txt
 )
 
 # Memory: the IME lives in the tray, the UI is opened rarely. Load the UI/network DLLs only

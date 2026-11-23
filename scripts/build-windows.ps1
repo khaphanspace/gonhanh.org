@@ -201,15 +201,17 @@ if (Test-Path $ExeSource) {
         catch { Move-Item $target "$target.$(Get-Date -Format yyyyMMddHHmmss).old" -Force }
     }
     Copy-Item $ExeSource $target -Force
+    # The package's guide (install, typing, update, uninstall, command line), next to GoNhanh.exe
+    Copy-Item "$LocalBuildDir\$buildType\README.txt" "$PublishDir\README.txt" -Force
 }
 
-# Command line tool (gonhanh.exe + README.txt) goes to publish\bin: add that folder to PATH.
-# bin\ is recreated so files from older builds (gn.exe) don't linger in the package.
+# Command line tool gonhanh.exe goes alone to publish\bin: add that folder to PATH.
+# bin\ is recreated so files from older builds (gn.exe, README.txt) don't linger in the package.
 $CliSource = "$LocalBuildDir\$buildType\bin"
 if (Test-Path "$CliSource\gonhanh.exe") {
     Remove-Item "$PublishDir\bin" -Recurse -Force -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Path "$PublishDir\bin" -Force | Out-Null
-    Copy-Item "$CliSource\gonhanh.exe", "$CliSource\README.txt" "$PublishDir\bin\" -Force
+    Copy-Item "$CliSource\gonhanh.exe" "$PublishDir\bin\" -Force
 }
 
 Write-Host ""
@@ -226,6 +228,7 @@ if ($Package) {
 
     if (Test-Path "$PublishDir\GoNhanh.exe") {
         $items = @("$PublishDir\GoNhanh.exe")
+        if (Test-Path "$PublishDir\README.txt") { $items += "$PublishDir\README.txt" }
         if (Test-Path "$PublishDir\bin") { $items += "$PublishDir\bin" }
         Compress-Archive -Path $items -DestinationPath $ZipPath -Force
         Write-Host "Package: platforms/windows/$ZipName"

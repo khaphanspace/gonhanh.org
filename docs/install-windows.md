@@ -5,7 +5,7 @@
 ## Cài đặt
 
 1. Tải `GoNhanh-<phiên bản>-win-x64.zip` tại [Releases](https://github.com/khaphanspace/gonhanh.org/releases).
-2. Giải nén và chạy `GoNhanh.exe` (~2 MB, không cần cài thêm runtime nào). Thư mục `bin` chứa công cụ [dòng lệnh](#dòng-lệnh-vim-script), không bắt buộc.
+2. Giải nén và chạy `GoNhanh.exe` (~2 MB, không cần cài thêm runtime nào). `README.txt` bên cạnh là hướng dẫn ngắn; thư mục `bin` chứa công cụ [dòng lệnh](#dòng-lệnh-vim-script), không bắt buộc.
 3. Icon ⚡ xuất hiện ở khay hệ thống (góc phải taskbar). Bấm mũi tên **^** nếu không thấy, có thể kéo icon ra taskbar để luôn hiển thị.
 
 > File chưa được ký số nên lần đầu Windows SmartScreen có thể cảnh báo: chọn **More info → Run anyway**.
@@ -18,7 +18,7 @@ Windows không cho chương trình chạy quyền thường gửi phím vào c�
 
 ### Gỡ cài đặt
 
-Cài đặt → **Tùy chọn nâng cao** → **Gỡ Gõ Nhanh khỏi máy** (cuối trang), hoặc chạy `gonhanh uninstall`. Gõ Nhanh thoát, gỡ tác vụ khởi động, thư mục `bin` khỏi `PATH` và lối tắt menu Start, rồi xóa `GoNhanh.exe` cùng thư mục `bin`; các tệp khác trong thư mục được giữ nguyên. Cài đặt, bảng gõ tắt và danh sách app đã nhớ được giữ lại để cài lại sau này; muốn xóa luôn thì đánh dấu ô **Xóa cả cài đặt…** trong hộp thoại xác nhận. Tác vụ chạy quyền quản trị chỉ gỡ được khi Gõ Nhanh đang chạy quyền quản trị; nếu không, Gõ Nhanh báo lại để bạn xóa `GoNhanh autostart …` trong Task Scheduler.
+Cài đặt → **Tùy chọn nâng cao** → **Gỡ Gõ Nhanh khỏi máy** (cuối trang), hoặc chạy `gonhanh uninstall`. Gõ Nhanh thoát, gỡ tác vụ khởi động, thư mục `bin` khỏi `PATH` và lối tắt menu Start, rồi xóa `GoNhanh.exe`, `README.txt` của nó và thư mục `bin`; các tệp khác trong thư mục được giữ nguyên. Cài đặt, bảng gõ tắt và danh sách app đã nhớ được giữ lại để cài lại sau này; muốn xóa luôn thì đánh dấu ô **Xóa cả cài đặt…** trong hộp thoại xác nhận. Tác vụ chạy quyền quản trị chỉ gỡ được khi Gõ Nhanh đang chạy quyền quản trị; nếu không, Gõ Nhanh báo lại để bạn xóa `GoNhanh autostart …` trong Task Scheduler.
 
 ## Sử dụng
 
@@ -37,7 +37,7 @@ Gõ Nhanh hoạt động hoàn toàn offline: không quảng cáo, không thu th
 
 ## Dòng lệnh (Vim, script)
 
-`bin\gonhanh.exe` điều khiển Gõ Nhanh đang chạy, cùng cú pháp với bản macOS/Linux và theo quy ước `im-select`, nên dùng được cho các plugin Vim tự chuyển bộ gõ khi đổi mode. Hướng dẫn kèm theo nằm ở `bin\README.txt`. Không có tên ngắn `gn`: tên đó trùng với công cụ build `gn` của Google (Chromium) mà nhiều lập trình viên đã có trong `PATH`.
+`bin\gonhanh.exe` điều khiển Gõ Nhanh đang chạy, cùng cú pháp với bản macOS/Linux và theo quy ước `im-select`, nên dùng được cho các plugin Vim tự chuyển bộ gõ khi đổi mode. Hướng dẫn kèm theo nằm trong `README.txt` cạnh `GoNhanh.exe`. Không có tên ngắn `gn`: tên đó trùng với công cụ build `gn` của Google (Chromium) mà nhiều lập trình viên đã có trong `PATH`.
 
 Để gõ `gonhanh` ở mọi nơi: mở Cài đặt → bật **Dòng lệnh gonhanh**. Gõ Nhanh thêm thư mục `bin` vào `PATH` của tài khoản (tắt để gỡ ra), sau đó mở terminal mới là dùng được. Nếu chuyển Gõ Nhanh sang thư mục khác, tắt rồi bật lại mục này.
 

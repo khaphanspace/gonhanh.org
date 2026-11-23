@@ -21,7 +21,7 @@ install) with a C++20 Win32 front end and the shared Rust engine linked in as a 
   system accent color live; tray menu follows the theme
 - **Offline by default**: no network access unless "Tự kiểm tra bản mới" is turned on
 - **Single instance**: launching again opens Settings of the running instance
-- **Command line** (`bin\gonhanh.exe`, guide in `bin\README.txt`; no short `gn` alias, which would
+- **Command line** (`bin\gonhanh.exe`, guide in the package's `README.txt`; no short `gn` alias, which would
   clash with Google's `gn` build tool): `gonhanh` prints `vi`/`en`, `gonhanh vi|en`
   switches, plus `on`/`off`/`toggle`/`telex`/`vni`/`status`, `start`/`quit` and `completion`
   (PowerShell Tab completion). Same commands as macOS/Linux
@@ -48,7 +48,7 @@ install) with a C++20 Win32 front end and the shared Rust engine linked in as a 
 - **Uninstall** (`uninstall.cpp`; Settings → advanced → "Gỡ Gõ Nhanh khỏi máy", `gonhanh
   uninstall`, or `GoNhanh.exe --uninstall`): removes the startup task and Run entry, the PATH entry
   and the shortcut, optionally `HKCU\Software\GoNhanh`, exits, and a hidden `cmd` deletes
-  `GoNhanh.exe`, `bin\gonhanh.exe`, `bin\README.txt` and `*.old` a few seconds later, then the
+  `GoNhanh.exe`, its `README.txt`, `bin\gonhanh.exe` and `*.old` a few seconds later, then the
   folders if empty. Other files in the folder are left alone
 - Per-monitor DPI aware, toggle sound
 
