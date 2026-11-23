@@ -155,17 +155,21 @@ DetectionResult AppCompat::DetectInjectionMethod(const std::wstring& appName) {
         return DetectionResult(InjectionMethod::Slow, 3000, 8000, 3000);
     }
 
-    // Browsers: check if in address bar (future: UI Automation)
-    // For now, use selection method for browser address bars
-    // Note: This is a simplification - proper detection requires UI Automation
-    if (lower == L"chrome.exe" ||
-        lower == L"msedge.exe" ||
-        lower == L"firefox.exe" ||
-        lower == L"brave.exe" ||
-        lower == L"opera.exe") {
-        // Browsers handle a single burst of input in order
-        // Address bar detection would require UI Automation
-        return DetectionResult(InjectionMethod::Fast, 0, 0, 0);
+    // Browsers: an empty char first breaks the address bar's autocomplete suggestion, in every
+    // field of the browser (harmless in page fields), with medium pacing for web apps that
+    // intercept input - the same as macOS (3000/8000/3000 µs)
+    static const wchar_t* const kBrowsers[] = {
+        // Chromium-based
+        L"chrome.exe", L"msedge.exe", L"brave.exe", L"opera.exe", L"vivaldi.exe", L"chromium.exe",
+        L"thorium.exe", L"arc.exe", L"comet.exe",
+        L"browser.exe",  // Cốc Cốc, Yandex
+        // Firefox-based
+        L"firefox.exe", L"librewolf.exe", L"waterfox.exe", L"floorp.exe", L"zen.exe",
+    };
+    for (const wchar_t* app : kBrowsers) {
+        if (lower == app) {
+            return DetectionResult(InjectionMethod::EmptyCharPrefix, 3000, 8000, 3000);
+        }
     }
 
     // Default: one unpaced burst, sent straight from the hook (sub-millisecond)

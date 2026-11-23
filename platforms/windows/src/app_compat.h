@@ -9,7 +9,12 @@ namespace gonhanh {
 enum class InjectionMethod : uint8_t {
     Fast = 0,       // Default: minimal delays (200/800/500 µs)
     Slow = 1,       // For terminals, Electron apps (8000/25000/8000 µs)
-    Selection = 2   // For browser address bars (Shift+Left select + type)
+    Selection = 2,  // Shift+Left select + type
+    // Browsers (as on macOS): an address bar's inline autocomplete keeps the suggestion selected
+    // after the caret, so the first Backspace only removes the suggestion and a letter is left
+    // over ("Tungf" → "Tuùng"). Typing U+202F first replaces the suggestion; one more Backspace
+    // then removes it along with the replaced letters.
+    EmptyCharPrefix = 3
 };
 
 // Timing configuration for injection

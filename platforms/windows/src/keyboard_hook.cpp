@@ -63,8 +63,8 @@ INPUT UnicodeInput(WORD unit, DWORD flags) {
 }
 
 bool NeedsPacing(const DetectionResult& d) {
-    return d.method == InjectionMethod::Selection || d.timing.backspaceDelayUs || d.timing.waitDelayUs ||
-           d.timing.textDelayUs;
+    return d.method == InjectionMethod::Selection || d.method == InjectionMethod::EmptyCharPrefix ||
+           d.timing.backspaceDelayUs || d.timing.waitDelayUs || d.timing.textDelayUs;
 }
 
 }  // namespace
@@ -236,19 +236,29 @@ void TextInjector::Run(const Job& job) {
     if (cancelled()) return;
 
     const InjectionTiming& t = job.timing;
-    if (job.backspaces > 0) {
+    int backspaces = job.backspaces;
+    if (backspaces > 0 && job.method == InjectionMethod::EmptyCharPrefix) {
+        // Replaces a selected autocomplete suggestion (address bars); one more Backspace removes it
+        const uint32_t emptyChar = 0x202F;
+        AppendText(inputs, &emptyChar, 1);
+        Send(inputs);
+        WaitMicroseconds(t.backspaceDelayUs ? t.backspaceDelayUs : 1000);
+        if (cancelled()) return;
+        ++backspaces;
+    }
+    if (backspaces > 0) {
         if (job.method == InjectionMethod::Selection) {
-            AppendSelectLeft(inputs, job.backspaces);
+            AppendSelectLeft(inputs, backspaces);
             Send(inputs);
         } else if (t.backspaceDelayUs == 0) {
-            AppendBackspaces(inputs, job.backspaces);
+            AppendBackspaces(inputs, backspaces);
             Send(inputs);
         } else {
-            for (int i = 0; i < job.backspaces; ++i) {
+            for (int i = 0; i < backspaces; ++i) {
                 if (cancelled()) return;
                 AppendBackspaces(inputs, 1);
                 Send(inputs);
-                if (i + 1 < job.backspaces) WaitMicroseconds(t.backspaceDelayUs);
+                if (i + 1 < backspaces) WaitMicroseconds(t.backspaceDelayUs);
             }
         }
         WaitMicroseconds(t.waitDelayUs);
