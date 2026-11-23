@@ -47,6 +47,7 @@ set(GONHANH_SOURCES
     src/utils.cpp
     src/debug_console.cpp
     src/update_checker.cpp
+    src/update_installer.cpp
     resources/resources.rc
 )
 

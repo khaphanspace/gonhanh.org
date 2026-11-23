@@ -14,6 +14,7 @@
 #include "ime_state.h"
 #include "control_protocol.h"
 #include "autostart.h"
+#include "update_installer.h"
 
 static const wchar_t* WINDOW_CLASS = gonhanh::control::kWindowClass;
 static HWND g_msgWindow = nullptr;
@@ -213,6 +214,12 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPSTR cmdLine, int nSho
     if (const wchar_t* arg = wcsstr(commandLine, L"--elevate=")) {
         ReplaceRunningInstance(wcstoul(arg + 10, nullptr, 10));
     }
+    // Same after an update: the new version (this process) closes the one that installed it
+    if (const wchar_t* arg = wcsstr(commandLine, L"--replace=")) {
+        ReplaceRunningInstance(wcstoul(arg + 10, nullptr, 10));
+    }
+    // Files an update renamed to *.old while they were in use
+    gonhanh::CleanupUpdateLeftovers();
 
     // Single instance: a second keyboard hook would process every keystroke twice.
     // Launching again (Start menu, autostart + manual) just opens the running instance's Settings.

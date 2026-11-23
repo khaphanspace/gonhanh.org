@@ -52,6 +52,7 @@ private:
     void ToggleRow(int row);
     void SetMethod(int method);
     void SetRunElevated(bool on);
+    void OnUpdateBadge();
     void OnElevateResult(bool started, DWORD error);
     void StopHotkeyRecording();
     void OnHotkeyRecorded(uint32_t combo);

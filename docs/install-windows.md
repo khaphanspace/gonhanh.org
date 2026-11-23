@@ -27,7 +27,7 @@ Windows không cho chương trình chạy quyền thường gửi phím vào c�
 
 ### Quyền riêng tư
 
-Gõ Nhanh hoạt động hoàn toàn offline: không quảng cáo, không thu thập dữ liệu. Ứng dụng chỉ kết nối GitHub để kiểm tra bản mới nếu bạn tự bật **Tự kiểm tra bản mới** trong Cài đặt (mặc định tắt).
+Gõ Nhanh hoạt động hoàn toàn offline: không quảng cáo, không thu thập dữ liệu. Ứng dụng chỉ kết nối GitHub để kiểm tra bản mới nếu bạn tự bật **Tự kiểm tra bản mới** trong Cài đặt (mặc định tắt). Khi có bản mới, cột trái Cài đặt hiện **Có bản mới**: bấm vào, đồng ý, Gõ Nhanh tải gói Windows của bản phát hành từ GitHub (kiểm tra mã SHA-256 nếu GitHub cung cấp), thay bản đang dùng ngay trong thư mục hiện tại rồi tự khởi động lại; lỗi ở bước nào thì bản cũ được giữ nguyên.
 
 ## Dòng lệnh (Vim, script)
 

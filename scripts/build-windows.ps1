@@ -193,7 +193,14 @@ if (Test-Path $ExeSource) {
         $procs | Stop-Process -Force -ErrorAction SilentlyContinue
         Start-Sleep -Milliseconds 500
     }
-    Copy-Item $ExeSource "$PublishDir\GoNhanh.exe" -Force
+    # Still in use (e.g. by another signed-in user's GoNhanh, which this session can't stop):
+    # a running exe can be renamed, so move it aside; GoNhanh deletes *.old files when it starts
+    $target = "$PublishDir\GoNhanh.exe"
+    if (Test-Path $target) {
+        try { Remove-Item $target -Force -ErrorAction Stop }
+        catch { Move-Item $target "$target.$(Get-Date -Format yyyyMMddHHmmss).old" -Force }
+    }
+    Copy-Item $ExeSource $target -Force
 }
 
 # Command line tool (gonhanh.exe + README.txt) goes to publish\bin: add that folder to PATH.

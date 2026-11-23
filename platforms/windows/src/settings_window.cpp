@@ -4,6 +4,7 @@
 #include "shortcuts_dialog.h"
 #include "system_tray.h"
 #include "update_checker.h"
+#include "update_installer.h"
 #include "ime_state.h"
 #include "cli_path.h"
 #include "autostart.h"
@@ -515,9 +516,25 @@ void SettingsWindow::PaintSidebar() {
     int lineH = S(18);
 
     UpdateStatus status = UpdateChecker::Instance().GetStatus();
-    bool upToDate = status == UpdateStatus::UpToDate;
+    // An update being installed replaces the "new version" badge with its progress
+    auto& installer = UpdateInstaller::Instance();
+    const UpdateInstaller::State install = installer.GetState();
+    std::wstring installText;
+    if (install == UpdateInstaller::State::Downloading) {
+        installText = L"Đang tải " + std::to_wstring(installer.Progress()) + L"%";
+    } else if (install == UpdateInstaller::State::Installing || install == UpdateInstaller::State::Done) {
+        installText = L"Đang cài…";
+    } else if (install == UpdateInstaller::State::Failed) {
+        installText = L"Cập nhật lỗi";
+    }
+    bool upToDate = status == UpdateStatus::UpToDate && installText.empty();
     bool available = status == UpdateStatus::Available;
-    const wchar_t* badge = available ? L"Có bản mới" : upToDate ? L"Mới nhất" : nullptr;
+    // Clickable: install the new version, or explain a failed install
+    bool badgeLink = available && (install == UpdateInstaller::State::Idle || install == UpdateInstaller::State::Failed);
+    const wchar_t* badge = !installText.empty() ? installText.c_str()
+                           : available          ? L"Có bản mới"
+                           : upToDate           ? L"Mới nhất"
+                                                : nullptr;
 
     // Measure the whole line so it can be centered
     int versionW = MeasureStr(version.c_str(), smallFont);
@@ -538,8 +555,12 @@ void SettingsWindow::PaintSidebar() {
     }
     if (badge) {
         RECT badgeRect = { x, y, x + badgeW, y + lineH };
-        DrawStr(badge, badgeRect, smallFont, available ? pal.accent : pal.textTertiary);
-        if (available) {
+        ARGB badgeColor = install == UpdateInstaller::State::Failed ? pal.danger
+                          : !installText.empty()                     ? pal.textSecondary
+                          : available                                ? pal.accent
+                                                                     : pal.textTertiary;
+        DrawStr(badge, badgeRect, smallFont, badgeColor);
+        if (badgeLink) {
             updateBadgeRect_ = badgeRect;
             if (hover_.kind == Hit::UpdateBadge) {
                 FillRectF({ badgeRect.left, badgeRect.bottom - S(2), badgeRect.right, badgeRect.bottom - S(1) },
@@ -887,7 +908,7 @@ void SettingsWindow::Activate(const HitResult& hit) {
         }
         case Hit::AuthorLink: ShellExecuteW(nullptr, L"open", kUrlAuthor, nullptr, nullptr, SW_SHOW); break;
         case Hit::CommunityLink: ShellExecuteW(nullptr, L"open", kUrlContributors, nullptr, nullptr, SW_SHOW); break;
-        case Hit::UpdateBadge: ShellExecuteW(nullptr, L"open", kUrlReleases, nullptr, nullptr, SW_SHOW); break;
+        case Hit::UpdateBadge: OnUpdateBadge(); break;
         default: break;
     }
 }
@@ -980,6 +1001,31 @@ void SettingsWindow::OnHotkeyRecorded(uint32_t combo) {
             g_hotkeyError = hotkey::ToString(combo) + L": cần thêm Ctrl, Alt hoặc Win";
         }
     }
+    InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+// "Có bản mới": download and install it (asks first). After a failed install: say why and offer
+// the releases page. A release without a Windows package also goes to the releases page.
+void SettingsWindow::OnUpdateBadge() {
+    auto& installer = UpdateInstaller::Instance();
+    if (installer.GetState() == UpdateInstaller::State::Failed) {
+        std::wstring text = L"Không cập nhật được: " + installer.Error() +
+                            L".\n\nBản đang dùng vẫn giữ nguyên. Mở trang tải về để cập nhật thủ công?";
+        if (MessageBoxW(hwnd_, text.c_str(), L"Gõ Nhanh", MB_YESNO | MB_ICONWARNING) == IDYES) {
+            ShellExecuteW(nullptr, L"open", kUrlReleases, nullptr, nullptr, SW_SHOW);
+        }
+        return;
+    }
+    ReleaseAsset asset;
+    if (!UpdateChecker::Instance().GetAsset(&asset)) {
+        ShellExecuteW(nullptr, L"open", kUrlReleases, nullptr, nullptr, SW_SHOW);
+        return;
+    }
+    std::wstring text = L"Cập nhật Gõ Nhanh lên phiên bản " + UpdateChecker::Instance().GetLatestVersion() +
+                        L"?\n\nGõ Nhanh sẽ tải bản mới từ GitHub, thay bản đang dùng rồi tự khởi động lại.";
+    if (MessageBoxW(hwnd_, text.c_str(), L"Gõ Nhanh", MB_YESNO | MB_ICONQUESTION) != IDYES) return;
+    installer.Start(asset, hwnd_);
+    SetTimer(hwnd_, kTimerUpdate, 200, nullptr);  // Progress in the badge
     InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
@@ -1129,6 +1175,12 @@ LRESULT CALLBACK SettingsWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPA
             return 0;
         }
 
+        case WM_UPDATE_RESULT:
+            // Success: the new version is starting and closes this instance. Failure: explain.
+            InvalidateRect(hwnd, nullptr, FALSE);
+            if (!wParam) w->OnUpdateBadge();
+            return 0;
+
         case WM_ELEVATE_RESULT:
             w->OnElevateResult(wParam != 0, static_cast<DWORD>(lParam));
             return 0;
@@ -1155,10 +1207,14 @@ LRESULT CALLBACK SettingsWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPA
                 if (!w->SyncToggleAnim(false)) KillTimer(hwnd, kTimerAnim);
                 InvalidateRect(hwnd, nullptr, FALSE);
             } else if (wParam == kTimerUpdate) {
+                // Polls the update check, then the install progress
                 UpdateStatus status = UpdateChecker::Instance().GetStatus();
-                if (status != UpdateStatus::Checking && status != UpdateStatus::Idle) {
+                UpdateInstaller::State install = UpdateInstaller::Instance().GetState();
+                bool installing = install == UpdateInstaller::State::Downloading ||
+                                  install == UpdateInstaller::State::Installing;
+                InvalidateRect(hwnd, nullptr, FALSE);
+                if (!installing && status != UpdateStatus::Checking && status != UpdateStatus::Idle) {
                     KillTimer(hwnd, kTimerUpdate);
-                    InvalidateRect(hwnd, nullptr, FALSE);
                 }
             }
             return 0;
