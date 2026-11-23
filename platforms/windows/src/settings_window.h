@@ -55,6 +55,8 @@ private:
     void SetMethod(int method);
     void SetRunElevated(bool on);
     void OnUpdateBadge();
+    void ChoosePerAppDefault(int row);
+    void ConfirmUninstall();
     void OnElevateResult(bool started, DWORD error);
     void StopHotkeyRecording();
     void OnHotkeyRecorded(uint32_t combo);

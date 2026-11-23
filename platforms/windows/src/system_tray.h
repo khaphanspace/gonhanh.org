@@ -4,6 +4,9 @@
 
 namespace gonhanh {
 
+// Dark popup menus in dark mode (call before TrackPopupMenu with `owner`)
+void PrepareMenuTheme(HWND owner);
+
 class SystemTray {
 public:
     static SystemTray& Instance();

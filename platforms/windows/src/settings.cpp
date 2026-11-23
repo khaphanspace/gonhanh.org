@@ -2,6 +2,7 @@
 #include "rust_bridge.h"
 #include "autostart.h"
 #include "hotkey.h"
+#include "start_menu.h"
 #include <windows.h>
 
 namespace gonhanh {
@@ -53,6 +54,13 @@ void Settings::Load() {
     readBool(L"FreeTone", freeTone);
     readBool(L"AllowForeignConsonants", allowForeignConsonants);
     readBool(L"RunElevated", runElevated);
+    readBool(L"StartMenu", startMenu);
+    DWORD perAppDefaultValue = 0;
+    size = sizeof(perAppDefaultValue);
+    if (RegQueryValueExW(key, L"PerAppDefault", nullptr, nullptr, reinterpret_cast<LPBYTE>(&perAppDefaultValue),
+                         &size) == ERROR_SUCCESS && perAppDefaultValue <= 2) {
+        perAppDefault = static_cast<uint8_t>(perAppDefaultValue);
+    }
     DWORD hotkeyValue = 0;
     size = sizeof(hotkeyValue);
     if (RegQueryValueExW(key, L"ToggleHotkey", nullptr, nullptr, reinterpret_cast<LPBYTE>(&hotkeyValue), &size) ==
@@ -120,6 +128,8 @@ void Settings::Save() {
     writeDword(L"AllowForeignConsonants", allowForeignConsonants ? 1 : 0);
     writeDword(L"CheckUpdates", checkUpdates ? 1 : 0);
     writeDword(L"RunElevated", runElevated ? 1 : 0);
+    writeDword(L"StartMenu", startMenu ? 1 : 0);
+    writeDword(L"PerAppDefault", perAppDefault);
     writeDword(L"ToggleHotkey", toggleHotkey);
 
     // Save shortcuts as REG_MULTI_SZ: enabled and disabled in separate values, so turning a
@@ -142,6 +152,12 @@ void Settings::Save() {
 
     // Startup task (Run entry as fallback); does nothing unless these settings changed
     SetStartup(autoStart, runElevated);
+    // Start menu shortcut: only touched when the setting changed (checked fully at startup)
+    static int startMenuApplied = -1;
+    if (startMenuApplied != static_cast<int>(startMenu)) {
+        startMenuApplied = startMenu;
+        SyncStartMenuShortcut(startMenu);
+    }
 
     // Apply to engine
     ApplyToEngine();

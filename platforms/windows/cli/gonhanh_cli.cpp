@@ -45,6 +45,7 @@ constexpr HelpEntry kHelp[] = {
     {L"start", L"Mở Gõ Nhanh nếu chưa chạy"},
     {L"quit", L"Thoát Gõ Nhanh"},
     {L"completion", L"In script gợi ý lệnh (Tab) cho PowerShell"},
+    {L"uninstall", L"Gỡ Gõ Nhanh khỏi máy (giữ lại cài đặt)"},
     {L"version", L"Xem phiên bản"},
     {L"help", L"Hiển thị trợ giúp"},
 };
@@ -107,7 +108,7 @@ HWND FindApp() {
 
 // Send one command to the running app. Returns its state bits, or 0 with *error set
 // (and *notRunning when there is no Gõ Nhanh to talk to).
-LRESULT Send(Command command, std::wstring* error, bool* notRunning) {
+LRESULT Send(Command command, std::wstring* error, bool* notRunning, UINT timeoutMs = 1000) {
     *notRunning = false;
     HWND app = FindApp();
     if (!app) {
@@ -117,7 +118,7 @@ LRESULT Send(Command command, std::wstring* error, bool* notRunning) {
     }
     DWORD_PTR result = 0;
     if (!SendMessageTimeoutW(app, gonhanh::control::kMessage, static_cast<WPARAM>(command),
-                             gonhanh::control::kProtocolVersion, SMTO_ABORTIFHUNG | SMTO_BLOCK, 1000,
+                             gonhanh::control::kProtocolVersion, SMTO_ABORTIFHUNG | SMTO_BLOCK, timeoutMs,
                              &result)) {
         DWORD code = GetLastError();
         *error = code == ERROR_ACCESS_DENIED
@@ -198,6 +199,42 @@ int Start() {
     CloseHandle(pi.hProcess);
     if (result == 0) Out(L"Đã mở Gõ Nhanh.\n");
     return result;
+}
+
+// Removes Gõ Nhanh from the PC (startup task, PATH entry, Start menu shortcut, then its files),
+// keeping the settings. The app does it: the running one, or GoNhanh.exe --uninstall.
+int Uninstall() {
+    std::wstring error;
+    bool notRunning = false;
+    // The app talks to Task Scheduler before answering, which can take a few seconds
+    LRESULT result = Send(Command::Uninstall, &error, &notRunning, 15000);
+    bool taskRemoved = true;
+    if (notRunning) {
+        std::wstring exe = AppExePath();
+        std::wstring commandLine = L"\"" + exe + L"\" --uninstall";
+        STARTUPINFOW si = { sizeof(si) };
+        PROCESS_INFORMATION pi = {};
+        if (exe.empty() || !CreateProcessW(exe.c_str(), commandLine.data(), nullptr, nullptr, FALSE, 0, nullptr,
+                                           nullptr, &si, &pi)) {
+            return Fail(L"Không tìm thấy GoNhanh.exe cạnh thư mục bin.");
+        }
+        DWORD code = 1;
+        if (WaitForSingleObject(pi.hProcess, 30000) == WAIT_OBJECT_0) GetExitCodeProcess(pi.hProcess, &code);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        taskRemoved = code == 0;
+    } else if (!result) {
+        return Fail(error);
+    } else {
+        taskRemoved = !(result & gonhanh::control::kStartupTaskKept);
+    }
+    Out(L"Đã gỡ Gõ Nhanh khỏi máy (tác vụ khởi động, PATH, lối tắt menu Start). Các tệp của Gõ Nhanh "
+        L"sẽ được xóa sau vài giây; cài đặt được giữ lại.\n");
+    if (!taskRemoved) {
+        return Fail(L"Chưa gỡ được tác vụ khởi động \"GoNhanh autostart\" (cần quyền quản trị): xóa nó trong "
+                    L"Task Scheduler hoặc chạy lại lệnh này với quyền Administrator.");
+    }
+    return 0;
 }
 
 int Quit() {
@@ -297,6 +334,8 @@ int wmain(int argc, wchar_t** argv) {
     }
     if (arg == L"start") return Start();
     if (arg == L"quit") return Quit();
+    if (arg == L"uninstall") return Uninstall();
+    if (arg == L"uninstall") return Uninstall();
     if (arg == L"completion") return Completion();
 
     struct Entry {

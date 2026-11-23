@@ -10,9 +10,15 @@
 
 > File chưa được ký số nên lần đầu Windows SmartScreen có thể cảnh báo: chọn **More info → Run anyway**.
 
+Lần đầu chạy, Gõ Nhanh thêm lối tắt **Gõ Nhanh** vào menu Start (trỏ tới `GoNhanh.exe` ở thư mục hiện tại) để mở lại hoặc ghim lên taskbar. Không muốn có lối tắt: Cài đặt → **Tùy chọn nâng cao** → tắt **Hiện trong menu Start**.
+
 Muốn Gõ Nhanh tự chạy khi mở máy: mở Cài đặt → bật **Khởi động cùng Windows**. Gõ Nhanh tạo một tác vụ trong Task Scheduler (tên `GoNhanh autostart …`) chạy ngay khi đăng nhập, nên có bộ gõ trước các ứng dụng khởi động khác thay vì phải đợi chúng lần lượt chạy xong. Nếu chuyển Gõ Nhanh sang thư mục khác, chỉ cần mở bản mới một lần là tác vụ được cập nhật.
 
 Windows không cho chương trình chạy quyền thường gửi phím vào cửa sổ chạy quyền quản trị (Terminal/PowerShell "Run as administrator", Task Manager…), nên ở đó Gõ Nhanh không gõ được tiếng Việt. Muốn gõ được: Cài đặt → **Tùy chọn nâng cao** → bật **Chạy với quyền quản trị** và đồng ý hộp thoại UAC (chỉ hỏi một lần). Gõ Nhanh đặt tác vụ khởi động ở mức quyền cao nhất; từ đó mọi lần mở (đăng nhập, menu Start, `gonhanh start`) đều chạy với quyền quản trị mà không hỏi lại. Tắt mục này thì lần mở sau Gõ Nhanh chạy lại quyền thường.
+
+### Gỡ cài đặt
+
+Cài đặt → **Tùy chọn nâng cao** → **Gỡ Gõ Nhanh khỏi máy** (cuối trang), hoặc chạy `gonhanh uninstall`. Gõ Nhanh thoát, gỡ tác vụ khởi động, thư mục `bin` khỏi `PATH` và lối tắt menu Start, rồi xóa `GoNhanh.exe` cùng thư mục `bin`; các tệp khác trong thư mục được giữ nguyên. Cài đặt, bảng gõ tắt và danh sách app đã nhớ được giữ lại để cài lại sau này; muốn xóa luôn thì đánh dấu ô **Xóa cả cài đặt…** trong hộp thoại xác nhận. Tác vụ chạy quyền quản trị chỉ gỡ được khi Gõ Nhanh đang chạy quyền quản trị; nếu không, Gõ Nhanh báo lại để bạn xóa `GoNhanh autostart …` trong Task Scheduler.
 
 ## Sử dụng
 
@@ -23,7 +29,7 @@ Windows không cho chương trình chạy quyền thường gửi phím vào c�
 | Click phải icon | Menu: bật tiếng Việt, kiểu gõ Telex/VNI, Cài đặt, Thoát |
 | Rê chuột lên icon | Xem chế độ hiện tại, ví dụ "Tiếng Việt (Telex)" |
 
-**Cài đặt** chỉ hiện các mục cơ bản: bật/tắt tiếng Việt, kiểu gõ (Telex/VNI), khởi động cùng Windows, phím tắt bật/tắt và **Bảng gõ tắt** (thêm, sửa, bật/tắt, nhập/xuất file). Bấm **Tùy chọn nâng cao** để hiện thêm: gõ W thành Ư, gõ `[ ]` thành Ơ Ư, tự khôi phục tiếng Anh, đặt dấu kiểu mới, phụ âm ngoại, tự viết hoa đầu câu, nhớ trạng thái theo ứng dụng (kèm **Ứng dụng đã nhớ**: danh sách app đã nhớ, bật/tắt tiếng Việt cho từng app hoặc quên một app/tất cả), chạy với quyền quản trị, âm thanh, dòng lệnh `gonhanh` và tự kiểm tra bản mới. Gõ Nhanh nhớ lần sau mở hay thu gọn phần này. Có thể dùng hoàn toàn bằng bàn phím (`Tab`, mũi tên, `Space`/`Enter`, `Esc`) và trình đọc màn hình (Narrator, NVDA).
+**Cài đặt** chỉ hiện các mục cơ bản: bật/tắt tiếng Việt, kiểu gõ (Telex/VNI), khởi động cùng Windows, phím tắt bật/tắt và **Bảng gõ tắt** (thêm, sửa, bật/tắt, nhập/xuất file). Bấm **Tùy chọn nâng cao** để hiện thêm: gõ W thành Ư, gõ `[ ]` thành Ơ Ư, tự khôi phục tiếng Anh, đặt dấu kiểu mới, phụ âm ngoại, tự viết hoa đầu câu, nhớ trạng thái theo ứng dụng (kèm **App chưa nhớ**: khi chuyển sang app chưa bật/tắt lần nào thì giữ trạng thái hiện tại, luôn bật tiếng Việt hoặc luôn dùng tiếng Anh; và **Ứng dụng đã nhớ**: danh sách app đã nhớ, bật/tắt tiếng Việt cho từng app hoặc quên một app/tất cả), chạy với quyền quản trị, hiện trong menu Start, âm thanh, dòng lệnh `gonhanh` và tự kiểm tra bản mới. Gõ Nhanh nhớ lần sau mở hay thu gọn phần này. Có thể dùng hoàn toàn bằng bàn phím (`Tab`, mũi tên, `Space`/`Enter`, `Esc`) và trình đọc màn hình (Narrator, NVDA).
 
 ### Quyền riêng tư
 
@@ -43,6 +49,7 @@ Gõ Nhanh hoạt động hoàn toàn offline: không quảng cáo, không thu th
 | `gonhanh telex` / `vni` | Đổi kiểu gõ và bật tiếng Việt |
 | `gonhanh status` | Ví dụ `● BẬT │ telex │ gonhanh` |
 | `gonhanh start` / `quit` | Mở Gõ Nhanh (đợi đến khi sẵn sàng, nên dùng được `gonhanh start; gonhanh vi`) / thoát Gõ Nhanh |
+| `gonhanh uninstall` | Gỡ Gõ Nhanh khỏi máy, giữ lại cài đặt (xem [Gỡ cài đặt](#gỡ-cài-đặt)) |
 | `gonhanh completion` | In script gợi ý lệnh khi bấm `Tab` trong PowerShell |
 | `gonhanh version` / `help` | Phiên bản / trợ giúp |
 

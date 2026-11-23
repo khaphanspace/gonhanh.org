@@ -90,7 +90,11 @@ void PerAppMode::Save() {
 bool PerAppMode::GetAppState(const std::wstring& appName) {
     EnterCriticalSection(&lock_);
     auto it = appStates_.find(appName);
-    bool result = (it != appStates_.end()) ? it->second : Settings::Instance().enabled;
+    // An app not remembered yet: the chosen default (Settings → "App chưa nhớ"), else the
+    // current state carries over
+    const auto& settings = Settings::Instance();
+    bool fallback = settings.perAppDefault == 1 ? true : settings.perAppDefault == 2 ? false : settings.enabled;
+    bool result = (it != appStates_.end()) ? it->second : fallback;
     LeaveCriticalSection(&lock_);
     return result;
 }

@@ -15,7 +15,8 @@ install) with a C++20 Win32 front end and the shared Rust engine linked in as a 
 - **Per-app mode**: remembers Vietnamese/English per application. Settings → advanced →
   "Ứng dụng đã nhớ" opens a window listing the remembered apps with their icons (exe paths are
   noted on app switches, `HKCU\Software\GoNhanh\AppPaths`; `per_app_dialog.cpp`): toggle
-  Vietnamese per app, forget one, or forget all
+  Vietnamese per app, forget one, or forget all. "App chưa nhớ" (`PerAppDefault`) picks what an
+  app that isn't remembered yet gets: the current state (default), Vietnamese or English
 - **Windows 11 look**: Mica backdrop, Fluent cards and toggles, follows light/dark mode and the
   system accent color live; tray menu follows the theme
 - **Offline by default**: no network access unless "Tự kiểm tra bản mới" is turned on
@@ -41,6 +42,14 @@ install) with a C++20 Win32 front end and the shared Rust engine linked in as a 
   Tab / Shift+Tab or the arrow keys, Space / Enter and Esc (Delete removes a shortcut or forgets an
   app), with a focus ring after keyboard use; their parts are exposed to UI Automation (names,
   check boxes with their state, buttons, links), so Narrator and NVDA can read and operate them
+- **Start menu shortcut** (`start_menu.cpp`): "Gõ Nhanh.lnk" in the user's Programs folder,
+  created at startup and pointed at the running exe; Settings → advanced → "Hiện trong menu Start"
+  (`StartMenu`) removes it
+- **Uninstall** (`uninstall.cpp`; Settings → advanced → "Gỡ Gõ Nhanh khỏi máy", `gonhanh
+  uninstall`, or `GoNhanh.exe --uninstall`): removes the startup task and Run entry, the PATH entry
+  and the shortcut, optionally `HKCU\Software\GoNhanh`, exits, and a hidden `cmd` deletes
+  `GoNhanh.exe`, `bin\gonhanh.exe`, `bin\README.txt` and `*.old` a few seconds later, then the
+  folders if empty. Other files in the folder are left alone
 - Per-monitor DPI aware, toggle sound
 
 ## Performance
@@ -105,7 +114,8 @@ when the windows close.
 
 `HKCU\Software\GoNhanh`: `Enabled`, `Method` (0 Telex, 1 VNI), feature flags (`SkipWShortcut`,
 `BracketShortcut`, `AutoRestore`, `ModernTone`, `AllowForeignConsonants`, `AutoCapitalize`,
-`PerApp`, `Sound`, `AutoStart`, `CheckUpdates`), and shortcuts as `REG_MULTI_SZ` pairs in
+`PerApp`, `Sound`, `AutoStart`, `CheckUpdates`, `StartMenu`), `PerAppDefault` (0 current state,
+1 Vietnamese, 2 English), and shortcuts as `REG_MULTI_SZ` pairs in
 `Shortcuts` (enabled) and `ShortcutsDisabled`. Per-app states: `HKCU\Software\GoNhanh\AppStates`.
 
 ## Build

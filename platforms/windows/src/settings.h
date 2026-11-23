@@ -49,6 +49,9 @@ public:
     // so Vietnamese also works in apps running as administrator
     bool runElevated = false;
     uint32_t toggleHotkey = (1u << 16) | 0x20;  // hotkey::kDefault (Ctrl+Space), see hotkey.h
+    bool startMenu = true;       // "Gõ Nhanh" shortcut in the Start menu (start_menu.h)
+    // Per-app mode, apps not remembered yet: 0 = keep the current state, 1 = Vietnamese, 2 = English
+    uint8_t perAppDefault = 0;
 
     // Shortcuts list
     std::vector<Shortcut> shortcuts;

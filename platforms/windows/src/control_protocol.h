@@ -28,6 +28,8 @@ enum class Command : WPARAM {
     // Open Settings. Sent by a second GoNhanh.exe launch: unlike WM_COMMAND, this message gets
     // through to an instance running as administrator.
     OpenSettings = 8,
+    // Remove Gõ Nhanh from this PC (uninstall.h), keeping the settings, then exit
+    Uninstall = 9,
 };
 
 // LRESULT bits. kOk is always set when the app handled the request, so 0 means
@@ -35,5 +37,6 @@ enum class Command : WPARAM {
 inline constexpr LRESULT kOk = 0x100;
 inline constexpr LRESULT kEnabled = 0x1;
 inline constexpr LRESULT kMethodVni = 0x2;
+inline constexpr LRESULT kStartupTaskKept = 0x4;  // Uninstall: the startup task needs admin rights
 
 }  // namespace gonhanh::control

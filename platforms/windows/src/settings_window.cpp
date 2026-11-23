@@ -12,6 +12,8 @@
 #include "per_app_dialog.h"
 #include "hotkey.h"
 #include "keyboard_hook.h"
+#include "uninstall.h"
+#include <commctrl.h>
 #include <shellapi.h>
 #include <windowsx.h>
 #include "fluent_ui.h"
@@ -81,7 +83,7 @@ const wchar_t* kUrlContributors = L"https://github.com/khaphanspace/gonhanh.org/
 // ---------------------------------------------------------------------------
 // CliPath: a toggle backed by the user's PATH instead of a Settings field
 // Advanced: shows / hides the advanced groups
-enum class RowKind { Toggle, Method, Hotkey, Shortcuts, CliPath, Advanced, Elevated, PerAppList };
+enum class RowKind { Toggle, Method, Hotkey, Shortcuts, CliPath, Advanced, Elevated, PerAppList, PerAppDefault, Uninstall };
 
 struct RowDef {
     RowKind kind;
@@ -120,11 +122,15 @@ const RowDef kRows[] = {
     { RowKind::Toggle,    L"Tự viết hoa đầu câu",     nullptr, &Settings::autoCapitalize, false },
     // Hệ thống
     { RowKind::Toggle,    L"Nhớ trạng thái theo app", L"Tự bật/tắt khi chuyển ứng dụng", &Settings::perApp, false },
+    { RowKind::PerAppDefault, L"App chưa nhớ",         nullptr, nullptr, false },
     { RowKind::PerAppList, L"Ứng dụng đã nhớ",        nullptr, nullptr, false },
     { RowKind::Toggle,    L"Âm thanh khi bật/tắt",    nullptr, &Settings::sound, false },
     { RowKind::Elevated,  L"Chạy với quyền quản trị", nullptr, nullptr, false },
+    { RowKind::Toggle,    L"Hiện trong menu Start",   nullptr, &Settings::startMenu, false },
     { RowKind::CliPath,   L"Dòng lệnh gonhanh",       nullptr, nullptr, false },
     { RowKind::Toggle,    L"Tự kiểm tra bản mới",     L"Kết nối GitHub khi mở Cài đặt", &Settings::checkUpdates, false },
+    // Gỡ cài đặt
+    { RowKind::Uninstall, L"Gỡ Gõ Nhanh khỏi máy",    nullptr, nullptr, false },
 };
 constexpr int kRowCount = static_cast<int>(sizeof(kRows) / sizeof(kRows[0]));
 
@@ -134,7 +140,8 @@ const GroupDef kGroups[] = {
     { L"Nâng cao", 5, 1, false },
     { L"Gõ", 6, 3, true },
     { L"Quy tắc gõ", 9, 3, true },
-    { L"Hệ thống", 12, 6, true },
+    { L"Hệ thống", 12, 8, true },
+    { L"Gỡ cài đặt", 20, 1, true },
 };
 
 // "Tùy chọn nâng cao" open or closed, kept in HKCU\Software\GoNhanh\ShowAdvanced (a window
@@ -200,12 +207,14 @@ bool RowIsToggle(const RowDef& row) {
 bool RowHasSubtitle(const RowDef& row) {
     return row.subtitle != nullptr || row.kind == RowKind::Shortcuts || row.kind == RowKind::CliPath ||
            row.kind == RowKind::Advanced || row.kind == RowKind::Elevated ||
-           row.kind == RowKind::Hotkey || row.kind == RowKind::PerAppList;
+           row.kind == RowKind::Hotkey || row.kind == RowKind::PerAppList || row.kind == RowKind::PerAppDefault ||
+           row.kind == RowKind::Uninstall;
 }
 
 bool RowClickable(const RowDef& row) {
     if (row.kind == RowKind::CliPath) return g_cliPath.available;
     if (row.kind == RowKind::PerAppList) return true;  // Opens the list, also when empty
+    if (row.kind == RowKind::PerAppDefault || row.kind == RowKind::Uninstall) return true;
     return row.kind == RowKind::Toggle || row.kind == RowKind::Shortcuts || row.kind == RowKind::Advanced ||
            row.kind == RowKind::Elevated || row.kind == RowKind::Hotkey;
 }
@@ -653,6 +662,15 @@ void SettingsWindow::PaintSidebar() {
 }
 
 // A row's second line (also its help text for screen readers); `warn`: show it as a warning
+// "App chưa nhớ" choices (Settings::perAppDefault)
+static std::wstring PerAppDefaultLabel(int value) {
+    switch (value) {
+        case 1: return L"Tiếng Việt";
+        case 2: return L"Tiếng Anh";
+        default: return L"Theo trạng thái hiện tại";
+    }
+}
+
 static std::wstring RowSubtitle(const RowDef& def, bool* warn) {
     *warn = false;
     switch (def.kind) {
@@ -681,6 +699,8 @@ static std::wstring RowSubtitle(const RowDef& def, bool* warn) {
                    : !g_hotkeyWarning.empty() ? L"⚠ " + g_hotkeyWarning
                                               : L"Bấm để đổi phím tắt";
         case RowKind::Advanced: return g_showAdvanced ? L"Thu gọn" : L"Quy tắc gõ, nhớ theo app, quyền quản trị…";
+        case RowKind::PerAppDefault: return L"Khi chuyển sang app chưa bật/tắt lần nào";
+        case RowKind::Uninstall: return L"Gỡ khởi động, PATH, lối tắt rồi xóa tệp của Gõ Nhanh";
         default: return def.subtitle ? def.subtitle : L"";
     }
 }
@@ -729,15 +749,16 @@ void SettingsWindow::PaintSettings() {
             int textLeft = row.left + S(kRowPadX);
             // Room for the right-hand control; rows that end in a chevron only need a little
             bool chevronOnly = def.kind == RowKind::Shortcuts || def.kind == RowKind::Advanced ||
-                               def.kind == RowKind::PerAppList;
+                               def.kind == RowKind::PerAppList || def.kind == RowKind::Uninstall;
             int textRight = row.right - S(chevronOnly ? 48 : 200);
+            ARGB titleColor = def.kind == RowKind::Uninstall ? pal.danger : pal.text;
             bool subtitleWarn = false;  // Shown in the warning color
             std::wstring subtitle = RowSubtitle(def, &subtitleWarn);
             int midY = (row.top + row.bottom) / 2;
             if (subtitle.empty()) {
-                DrawStr(def.title, { textLeft, row.top, textRight, row.bottom }, titleFont, pal.text);
+                DrawStr(def.title, { textLeft, row.top, textRight, row.bottom }, titleFont, titleColor);
             } else {
-                DrawStr(def.title, { textLeft, midY - S(21), textRight, midY + S(1) }, titleFont, pal.text,
+                DrawStr(def.title, { textLeft, midY - S(21), textRight, midY + S(1) }, titleFont, titleColor,
                         kLeft, kBottom);
                 DrawStr(subtitle.c_str(), { textLeft, midY + S(1), textRight, midY + S(20) }, subFont,
                         subtitleWarn ? pal.danger : pal.textSecondary, kLeft, kTop);
@@ -806,6 +827,18 @@ void SettingsWindow::PaintSettings() {
                     }
                     break;
                 }
+                case RowKind::PerAppDefault: {
+                    // The current choice, then a chevron: a menu opens below
+                    std::wstring value = PerAppDefaultLabel(Settings::Instance().perAppDefault);
+                    IDWriteTextFormat* valueFont = Font(Face::Text, S(13));
+                    int vw = MeasureStr(value.c_str(), valueFont);
+                    DrawStr(value.c_str(), { controlRight - S(24) - vw, row.top, controlRight - S(24), row.bottom },
+                            valueFont, pal.textSecondary);
+                    DrawGlyph(kIcoChevronDown, { controlRight - S(16), row.top, controlRight, row.bottom }, smallIconFont,
+                              pal.textSecondary);
+                    break;
+                }
+                case RowKind::Uninstall:
                 case RowKind::PerAppList:
                 case RowKind::Shortcuts:
                     DrawGlyph(kIcoChevron, { controlRight - S(16), row.top, controlRight, row.bottom },
@@ -890,6 +923,10 @@ void SettingsWindow::Activate(const HitResult& hit) {
                 ShortcutsDialog::Instance().Show(hwnd_);
             } else if (kRows[hit.index].kind == RowKind::PerAppList) {
                 PerAppDialog::Instance().Show(hwnd_);
+            } else if (kRows[hit.index].kind == RowKind::PerAppDefault) {
+                ChoosePerAppDefault(hit.index);
+            } else if (kRows[hit.index].kind == RowKind::Uninstall) {
+                ConfirmUninstall();
             } else if (kRows[hit.index].kind == RowKind::Elevated) {
                 // On but without rights (e.g. the task lost its run level): a click asks UAC again
                 // instead of turning it off
@@ -979,6 +1016,9 @@ a11y::Item SettingsWindow::GetItem(int index) {
             item.name = def.title;
             if (def.kind == RowKind::Hotkey) {
                 item.name += L": " + hotkey::ToString(Settings::Instance().toggleHotkey);
+            }
+            if (def.kind == RowKind::PerAppDefault) {
+                item.name += L": " + PerAppDefaultLabel(Settings::Instance().perAppDefault);
             }
             item.help = RowSubtitle(def, &warn);
             if (RowIsToggle(def)) {
@@ -1138,6 +1178,55 @@ void SettingsWindow::OnHotkeyRecorded(uint32_t combo) {
 
 // "Có bản mới": download and install it (asks first). After a failed install: say why and offer
 // the releases page. A release without a Windows package also goes to the releases page.
+// "App chưa nhớ": a menu of the three choices, under the row's right edge
+void SettingsWindow::ChoosePerAppDefault(int row) {
+    auto& settings = Settings::Instance();
+    RECT r = rowRects_[row];
+    POINT pt = { r.right - S(kRowPadX), r.bottom - scrollPos_ };
+    ClientToScreen(hwnd_, &pt);
+    HMENU menu = CreatePopupMenu();
+    if (!menu) return;
+    for (int v = 0; v < 3; v++) {
+        AppendMenuW(menu, MF_STRING | (settings.perAppDefault == v ? MF_CHECKED : 0), 100 + v,
+                    PerAppDefaultLabel(v).c_str());
+    }
+    PrepareMenuTheme(hwnd_);
+    UINT cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTALIGN | TPM_TOPALIGN, pt.x, pt.y, 0, hwnd_, nullptr);
+    DestroyMenu(menu);
+    if (cmd >= 100 && cmd <= 102) {
+        settings.perAppDefault = static_cast<uint8_t>(cmd - 100);
+        settings.Save();
+        Refresh();
+    }
+}
+
+// "Gỡ Gõ Nhanh khỏi máy": confirm (optionally removing the settings too), then uninstall and quit
+void SettingsWindow::ConfirmUninstall() {
+    TASKDIALOG_BUTTON buttons[] = { { 1001, L"Gỡ cài đặt" } };
+    TASKDIALOGCONFIG config = { sizeof(config) };
+    config.hwndParent = hwnd_;
+    config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
+    config.dwCommonButtons = TDCBF_CANCEL_BUTTON;
+    config.pszWindowTitle = L"Gõ Nhanh";
+    config.pszMainIcon = TD_WARNING_ICON;
+    config.pszMainInstruction = L"Gỡ Gõ Nhanh khỏi máy?";
+    config.pszContent = L"Gõ Nhanh sẽ thoát, gỡ khởi động cùng Windows, dòng lệnh gonhanh trong PATH và lối tắt "
+                        L"menu Start, rồi xóa GoNhanh.exe và thư mục bin của nó. Các tệp khác trong thư mục được "
+                        L"giữ nguyên.";
+    config.pButtons = buttons;
+    config.cButtons = 1;
+    config.nDefaultButton = IDCANCEL;
+    config.pszVerificationText = L"Xóa cả cài đặt, bảng gõ tắt và danh sách app đã nhớ";
+    int button = 0;
+    BOOL removeSettings = FALSE;
+    if (FAILED(TaskDialogIndirect(&config, &button, nullptr, &removeSettings)) || button != 1001) return;
+    std::wstring error;
+    if (!UninstallGoNhanh(removeSettings != FALSE, &error)) {
+        MessageBoxW(hwnd_, error.c_str(), L"Gõ Nhanh", MB_OK | MB_ICONWARNING);
+    }
+    PostQuitMessage(0);
+}
+
 void SettingsWindow::OnUpdateBadge() {
     auto& installer = UpdateInstaller::Instance();
     if (installer.GetState() == UpdateInstaller::State::Failed) {

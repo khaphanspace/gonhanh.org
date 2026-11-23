@@ -15,6 +15,8 @@
 #include "control_protocol.h"
 #include "autostart.h"
 #include "update_installer.h"
+#include "start_menu.h"
+#include "uninstall.h"
 
 static const wchar_t* WINDOW_CLASS = gonhanh::control::kWindowClass;
 static HWND g_msgWindow = nullptr;
@@ -100,6 +102,13 @@ void CALLBACK WinEventProc(
 static LRESULT HandleControlCommand(WPARAM command, LPARAM version) {
     using gonhanh::control::Command;
     if (version != gonhanh::control::kProtocolVersion) return 0;
+
+    // `gonhanh uninstall`: remove everything but the settings, then leave (after this reply)
+    if (static_cast<Command>(command) == Command::Uninstall) {
+        bool taskRemoved = gonhanh::UninstallGoNhanh(false, nullptr);
+        PostQuitMessage(0);
+        return gonhanh::control::kOk | (taskRemoved ? 0 : gonhanh::control::kStartupTaskKept);
+    }
 
     auto& settings = gonhanh::Settings::Instance();
     auto setEnabled = [&](bool on) {
@@ -217,6 +226,10 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPSTR cmdLine, int nSho
     // Same after an update: the new version (this process) closes the one that installed it
     if (const wchar_t* arg = wcsstr(commandLine, L"--replace=")) {
         ReplaceRunningInstance(wcstoul(arg + 10, nullptr, 10));
+    }
+    // `gonhanh uninstall` while GoNhanh isn't running: do it without starting the app
+    if (wcsstr(commandLine, L"--uninstall")) {
+        return gonhanh::UninstallGoNhanh(false, nullptr) ? 0 : 3;
     }
     // Files an update renamed to *.old while they were in use
     gonhanh::CleanupUpdateLeftovers();
@@ -395,6 +408,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPSTR cmdLine, int nSho
     if (settings.autoStart || settings.runElevated) {
         gonhanh::SetStartup(settings.autoStart, settings.runElevated);
     }
+    // Start menu shortcut: created on the first run, repointed if GoNhanh moved
+    if (settings.startMenu) gonhanh::SyncStartMenuShortcut(true);
 
     // Startup work (registry, icons, engine init) is done; give those pages back while idle
     gonhanh::TrimWorkingSet();

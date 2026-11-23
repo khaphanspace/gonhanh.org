@@ -12,7 +12,7 @@ namespace gonhanh {
 // Win32 popup menus are always light unless the process opts in to dark mode.
 // uxtheme exports these by ordinal only (Windows 10 1903+); they are what Explorer,
 // Notepad and other inbox apps use. Missing on older systems -> menus stay light.
-static void PrepareMenuTheme(HWND owner) {
+void PrepareMenuTheme(HWND owner) {
     using AllowDarkModeForWindowFn = BOOL(WINAPI*)(HWND, BOOL);
     using SetPreferredAppModeFn = int(WINAPI*)(int);
     using FlushMenuThemesFn = void(WINAPI*)();

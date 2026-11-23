@@ -328,6 +328,20 @@ void SetStartup(bool autoStart, bool elevated) {
     }).detach();
 }
 
+bool RemoveStartup() {
+    std::wstring exe = ExePath();
+    SetRunEntry(false, exe);
+    std::wstring sid, account;
+    if (!CurrentUser(&sid, &account)) return false;
+    // Test mode never touches the user's task: report success as if there was none
+    if (IsTestMode()) return true;
+    const std::wstring name = TaskName(sid);
+    return WithTaskScheduler([&](ITaskService*, ITaskFolder* root) {
+        HRESULT hr = root->DeleteTask(Bstr(name), 0);
+        return SUCCEEDED(hr) || hr == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
+    });
+}
+
 bool IsProcessElevated() {
     HANDLE token = nullptr;
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return false;

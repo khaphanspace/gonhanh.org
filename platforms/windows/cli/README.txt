@@ -29,6 +29,8 @@ Các lệnh
   gonhanh status          Ví dụ:  ● BẬT │ telex │ gonhanh
   gonhanh start           Mở Gõ Nhanh nếu chưa chạy (đợi đến khi sẵn sàng)
   gonhanh quit            Thoát Gõ Nhanh
+  gonhanh uninstall       Gỡ Gõ Nhanh khỏi máy: tác vụ khởi động, PATH, lối tắt menu Start,
+                          rồi xóa GoNhanh.exe và thư mục bin này (giữ lại cài đặt)
   gonhanh completion      In script gợi ý lệnh bằng phím Tab cho PowerShell
   gonhanh version         Xem phiên bản
   gonhanh help            Hiển thị trợ giúp
