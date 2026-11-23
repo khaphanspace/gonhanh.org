@@ -12,6 +12,8 @@
 
 Muốn Gõ Nhanh tự chạy khi mở máy: mở Cài đặt → bật **Khởi động cùng Windows**. Gõ Nhanh tạo một tác vụ trong Task Scheduler (tên `GoNhanh autostart …`) chạy ngay khi đăng nhập, nên có bộ gõ trước các ứng dụng khởi động khác thay vì phải đợi chúng lần lượt chạy xong. Nếu chuyển Gõ Nhanh sang thư mục khác, chỉ cần mở bản mới một lần là tác vụ được cập nhật.
 
+Windows không cho chương trình chạy quyền thường gửi phím vào cửa sổ chạy quyền quản trị (Terminal/PowerShell "Run as administrator", Task Manager…), nên ở đó Gõ Nhanh không gõ được tiếng Việt. Muốn gõ được: Cài đặt → **Tùy chọn nâng cao** → bật **Chạy với quyền quản trị** và đồng ý hộp thoại UAC (chỉ hỏi một lần). Gõ Nhanh đặt tác vụ khởi động ở mức quyền cao nhất; từ đó mọi lần mở (đăng nhập, menu Start, `gonhanh start`) đều chạy với quyền quản trị mà không hỏi lại. Tắt mục này thì lần mở sau Gõ Nhanh chạy lại quyền thường.
+
 ## Sử dụng
 
 | Thao tác | Kết quả |

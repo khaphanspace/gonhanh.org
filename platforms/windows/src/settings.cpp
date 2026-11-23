@@ -51,6 +51,7 @@ void Settings::Load() {
     readBool(L"AutoCapitalize", autoCapitalize);
     readBool(L"FreeTone", freeTone);
     readBool(L"AllowForeignConsonants", allowForeignConsonants);
+    readBool(L"RunElevated", runElevated);
     readBool(L"CheckUpdates", checkUpdates);
 
     // Shortcuts: REG_MULTI_SZ of "trigger\0replacement\0" pairs. Enabled ones live in
@@ -110,6 +111,7 @@ void Settings::Save() {
     writeDword(L"FreeTone", freeTone ? 1 : 0);
     writeDword(L"AllowForeignConsonants", allowForeignConsonants ? 1 : 0);
     writeDword(L"CheckUpdates", checkUpdates ? 1 : 0);
+    writeDword(L"RunElevated", runElevated ? 1 : 0);
 
     // Save shortcuts as REG_MULTI_SZ: enabled and disabled in separate values, so turning a
     // shortcut off no longer deletes it (and older builds still read "Shortcuts" unchanged)
@@ -129,8 +131,8 @@ void Settings::Save() {
     writePairs(L"ShortcutsDisabled", false);
     RegCloseKey(key);
 
-    // Auto-start: logon task (Run entry as fallback); does nothing unless the setting changed
-    SetAutoStart(autoStart);
+    // Startup task (Run entry as fallback); does nothing unless these settings changed
+    SetStartup(autoStart, runElevated);
 
     // Apply to engine
     ApplyToEngine();

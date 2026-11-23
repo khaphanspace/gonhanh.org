@@ -6,6 +6,7 @@
 #include "update_checker.h"
 #include "ime_state.h"
 #include "cli_path.h"
+#include "autostart.h"
 #include <shellapi.h>
 #include <windowsx.h>
 #include "fluent_ui.h"
@@ -13,6 +14,7 @@
 #include <cstdint>
 #include <iterator>
 #include <string>
+#include <thread>
 #include <vector>
 
 
@@ -73,7 +75,7 @@ const wchar_t* kUrlContributors = L"https://github.com/khaphanspace/gonhanh.org/
 // ---------------------------------------------------------------------------
 // CliPath: a toggle backed by the user's PATH instead of a Settings field
 // Advanced: shows / hides the advanced groups
-enum class RowKind { Toggle, Method, Hotkey, Shortcuts, CliPath, Advanced };
+enum class RowKind { Toggle, Method, Hotkey, Shortcuts, CliPath, Advanced, Elevated };
 
 struct RowDef {
     RowKind kind;
@@ -113,6 +115,7 @@ const RowDef kRows[] = {
     // Hệ thống
     { RowKind::Toggle,    L"Nhớ trạng thái theo app", L"Tự bật/tắt khi chuyển ứng dụng", &Settings::perApp, false },
     { RowKind::Toggle,    L"Âm thanh khi bật/tắt",    nullptr, &Settings::sound, false },
+    { RowKind::Elevated,  L"Chạy với quyền quản trị", nullptr, nullptr, false },
     { RowKind::CliPath,   L"Dòng lệnh gonhanh",       nullptr, nullptr, false },
     { RowKind::Toggle,    L"Tự kiểm tra bản mới",     L"Kết nối GitHub khi mở Cài đặt", &Settings::checkUpdates, false },
 };
@@ -124,7 +127,7 @@ const GroupDef kGroups[] = {
     { L"Nâng cao", 5, 1, false },
     { L"Gõ", 6, 3, true },
     { L"Quy tắc gõ", 9, 3, true },
-    { L"Hệ thống", 12, 4, true },
+    { L"Hệ thống", 12, 5, true },
 };
 
 // "Tùy chọn nâng cao" open or closed, kept in HKCU\Software\GoNhanh\ShowAdvanced (a window
@@ -146,6 +149,24 @@ bool GroupVisible(const GroupDef& group) {
     return !group.advanced || g_showAdvanced;
 }
 
+// "Chạy với quyền quản trị": this process's rights don't change while it runs
+bool ProcessElevated() {
+    static const bool elevated = IsProcessElevated();
+    return elevated;
+}
+bool g_elevating = false;     // UAC accepted, the elevated copy is taking over
+std::wstring g_elevateError;  // UAC cancelled or refused
+
+std::wstring ElevatedSubtitle() {
+    const bool on = Settings::Instance().runElevated;
+    if (!g_elevateError.empty()) return g_elevateError;
+    if (g_elevating) return L"Đang chuyển sang quyền quản trị…";
+    if (on && ProcessElevated()) return L"Đang có quyền, gõ được trong app Admin";
+    if (on) return L"Chưa có quyền: tắt rồi bật lại để cấp";
+    if (ProcessElevated()) return L"Còn quyền đến khi mở lại Gõ Nhanh";
+    return L"Gõ được trong app chạy quyền Admin";
+}
+
 // `gonhanh` on PATH: read from the registry when the window is shown or activated, not every frame
 struct CliRow {
     CliPathState state = CliPathState::Missing;
@@ -161,17 +182,18 @@ void ReadCliPathState() {
 }
 
 bool RowIsToggle(const RowDef& row) {
-    return row.kind == RowKind::Toggle || row.kind == RowKind::CliPath;
+    return row.kind == RowKind::Toggle || row.kind == RowKind::CliPath || row.kind == RowKind::Elevated;
 }
 
 bool RowHasSubtitle(const RowDef& row) {
     return row.subtitle != nullptr || row.kind == RowKind::Shortcuts || row.kind == RowKind::CliPath ||
-           row.kind == RowKind::Advanced;
+           row.kind == RowKind::Advanced || row.kind == RowKind::Elevated;
 }
 
 bool RowClickable(const RowDef& row) {
     if (row.kind == RowKind::CliPath) return g_cliPath.available;
-    return row.kind == RowKind::Toggle || row.kind == RowKind::Shortcuts || row.kind == RowKind::Advanced;
+    return row.kind == RowKind::Toggle || row.kind == RowKind::Shortcuts || row.kind == RowKind::Advanced ||
+           row.kind == RowKind::Elevated;
 }
 
 // Height of the settings page in logical px (visible groups, no scrolling needed)
@@ -190,6 +212,7 @@ int ContentHeightLogical() {
 bool ToggleValue(int row) {
     const RowDef& def = kRows[row];
     if (def.kind == RowKind::CliPath) return g_cliPath.on;
+    if (def.kind == RowKind::Elevated) return Settings::Instance().runElevated;
     bool value = Settings::Instance().*(def.field);
     return def.inverted ? !value : value;
 }
@@ -649,8 +672,10 @@ void SettingsWindow::PaintSettings() {
                     case CliPathState::On: subtitle = L"Đã thêm vào PATH, mở terminal mới"; break;
                     case CliPathState::OtherCopy: subtitle = L"PATH đang trỏ tới bản Gõ Nhanh khác"; break;
                 }
+            } else if (def.kind == RowKind::Elevated) {
+                subtitle = ElevatedSubtitle();
             } else if (def.kind == RowKind::Advanced) {
-                subtitle = g_showAdvanced ? L"Thu gọn" : L"Quy tắc gõ, nhớ theo app, âm thanh, dòng lệnh…";
+                subtitle = g_showAdvanced ? L"Thu gọn" : L"Quy tắc gõ, nhớ theo app, quyền quản trị…";
             } else if (def.subtitle) {
                 subtitle = def.subtitle;
             }
@@ -669,6 +694,7 @@ void SettingsWindow::PaintSettings() {
             switch (def.kind) {
                 case RowKind::Toggle:
                 case RowKind::CliPath:
+                case RowKind::Elevated:
                     if (RowClickable(def)) {
                         DrawToggle(controlRight - S(40), midY - S(10), scale, toggleAnim_[i], rowHovered, rowPressed);
                     }
@@ -793,6 +819,8 @@ void SettingsWindow::Activate(const HitResult& hit) {
                 Refresh();
             } else if (kRows[hit.index].kind == RowKind::Shortcuts) {
                 ShortcutsDialog::Instance().Show(hwnd_);
+            } else if (kRows[hit.index].kind == RowKind::Elevated) {
+                if (!g_elevating) SetRunElevated(!Settings::Instance().runElevated);
             } else if (kRows[hit.index].kind == RowKind::Advanced) {
                 g_showAdvanced = !g_showAdvanced;
                 SaveShowAdvanced();
@@ -826,6 +854,52 @@ void SettingsWindow::ToggleRow(int row) {
     if (def.field == &Settings::checkUpdates && settings.checkUpdates) {
         StartUpdateCheck();
     }
+    Refresh();
+}
+
+// Turning it on needs administrator rights once: an elevated copy (UAC prompt) registers the
+// startup task with the highest run level and replaces this instance. From then on GoNhanh
+// starts elevated through that task, with no prompt. Turning it off rewrites the task as normal;
+// a running elevated instance keeps its rights until it is restarted.
+void SettingsWindow::SetRunElevated(bool on) {
+    auto& settings = Settings::Instance();
+    g_elevateError.clear();
+    settings.runElevated = on;
+    settings.Save();
+    if (on && !ProcessElevated()) {
+        g_elevating = true;
+        wchar_t exe[MAX_PATH];
+        DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
+        std::wstring path(exe, (n > 0 && n < MAX_PATH) ? n : 0);
+        std::wstring args = L"--elevate=" + std::to_wstring(GetCurrentProcessId());
+        HWND hwnd = hwnd_;
+        // On a worker: ShellExecuteEx waits for the UAC answer, and this thread runs the
+        // keyboard hook (with UAC off the secure desktop, the user could still be typing)
+        std::thread([hwnd, path, args] {
+            HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+            SHELLEXECUTEINFOW sei = { sizeof(sei) };
+            sei.fMask = SEE_MASK_NOASYNC;
+            sei.hwnd = hwnd;
+            sei.lpVerb = L"runas";
+            sei.lpFile = path.c_str();
+            sei.lpParameters = args.c_str();
+            sei.nShow = SW_SHOWNORMAL;
+            BOOL ok = !path.empty() && ShellExecuteExW(&sei);
+            DWORD error = ok ? 0 : GetLastError();
+            if (SUCCEEDED(init)) CoUninitialize();
+            PostMessageW(hwnd, WM_ELEVATE_RESULT, ok, error);
+        }).detach();
+    }
+    Refresh();
+}
+
+void SettingsWindow::OnElevateResult(bool started, DWORD error) {
+    if (started) return;  // The elevated copy closes this instance in a moment
+    g_elevating = false;
+    auto& settings = Settings::Instance();
+    settings.runElevated = false;
+    settings.Save();
+    g_elevateError = error == ERROR_CANCELLED ? L"Đã hủy hộp thoại UAC" : L"Không lấy được quyền quản trị";
     Refresh();
 }
 
@@ -974,6 +1048,10 @@ LRESULT CALLBACK SettingsWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPA
             if (wParam == VK_ESCAPE) w->Hide();
             return 0;
         }
+
+        case WM_ELEVATE_RESULT:
+            w->OnElevateResult(wParam != 0, static_cast<DWORD>(lParam));
+            return 0;
 
         case WM_ACTIVATE:
             if (LOWORD(wParam) != WA_INACTIVE) {

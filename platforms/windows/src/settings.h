@@ -45,6 +45,9 @@ public:
     bool freeTone = false;
     bool allowForeignConsonants = false;
     bool checkUpdates = false;  // Off by default: the app makes no network requests unless enabled
+    // Run with administrator rights through the startup task (one UAC prompt when turned on),
+    // so Vietnamese also works in apps running as administrator
+    bool runElevated = false;
 
     // Shortcuts list
     std::vector<Shortcut> shortcuts;

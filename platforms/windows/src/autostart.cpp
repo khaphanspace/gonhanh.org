@@ -25,6 +25,7 @@ std::wstring ExePath() {
     return (n > 0 && n < MAX_PATH) ? std::wstring(path, n) : std::wstring();
 }
 
+
 class Bstr {
 public:
     explicit Bstr(const std::wstring& s) : b_(SysAllocStringLen(s.data(), static_cast<UINT>(s.size()))) {}
@@ -107,12 +108,47 @@ void SetRunEntry(bool on, const std::wstring& exe) {
     RegCloseKey(key);
 }
 
-// The registered task is enabled and runs `exe`
-bool TaskIsCurrent(ITaskFolder* root, const std::wstring& name, const std::wstring& exe) {
+// What the startup task should look like
+struct TaskSpec {
+    std::wstring exe;
+    bool atLogon = false;   // logon trigger (auto-start); without it the task only runs on demand
+    bool elevated = false;  // TASK_RUNLEVEL_HIGHEST: administrator rights without a UAC prompt
+};
+
+// Marks a start by the task, so a start without rights doesn't run the task again (a standard
+// user's "highest" run level is still not elevated)
+constexpr wchar_t kFromTaskArg[] = L"--from-task";
+
+std::wstring TaskName(const std::wstring& sid) {
+    return L"GoNhanh autostart " + sid;  // Task names are machine-wide: one task per user
+}
+
+// Runs `fn(service, root)` with a Task Scheduler connection on this thread
+template <typename Fn>
+bool WithTaskScheduler(Fn fn) {
+    HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    bool ok = false;
+    {
+        ComPtr<ITaskService> service;
+        ComPtr<ITaskFolder> root;
+        if (SUCCEEDED(CoCreateInstance(CLSID_TaskScheduler, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&service))) &&
+            SUCCEEDED(service->Connect(VariantStr(), VariantStr(), VariantStr(), VariantStr())) &&
+            SUCCEEDED(service->GetFolder(Bstr(L"\\"), &root))) {
+            ok = fn(service.Get(), root.Get());
+        }
+    }
+    if (SUCCEEDED(init)) CoUninitialize();
+    return ok;
+}
+
+// What the registered task does now. False if there is no (readable) task.
+bool ReadTask(ITaskFolder* root, const std::wstring& name, TaskSpec* spec, bool* enabled) {
     ComPtr<IRegisteredTask> task;
     if (FAILED(root->GetTask(Bstr(name), &task))) return false;
-    VARIANT_BOOL enabled = VARIANT_FALSE;
-    if (FAILED(task->get_Enabled(&enabled)) || !enabled) return false;
+    VARIANT_BOOL on = VARIANT_FALSE;
+    task->get_Enabled(&on);
+    *enabled = on != VARIANT_FALSE;
+
     ComPtr<ITaskDefinition> def;
     ComPtr<IActionCollection> actions;
     ComPtr<IAction> action;
@@ -122,13 +158,37 @@ bool TaskIsCurrent(ITaskFolder* root, const std::wstring& name, const std::wstri
         return false;
     }
     BSTR path = nullptr;
-    if (FAILED(exec->get_Path(&path)) || !path) return false;
-    bool same = _wcsicmp(path, exe.c_str()) == 0;
+    BSTR args = nullptr;
+    exec->get_Path(&path);
+    exec->get_Arguments(&args);
+    spec->exe = path ? path : L"";
+    // A task from an earlier version starts the exe without --from-task: rewrite it
+    if (!args || wcscmp(args, kFromTaskArg) != 0) spec->exe.clear();
     SysFreeString(path);
-    return same;
+    SysFreeString(args);
+
+    ComPtr<IPrincipal> principal;
+    TASK_RUNLEVEL_TYPE level = TASK_RUNLEVEL_LUA;
+    if (SUCCEEDED(def->get_Principal(&principal))) principal->get_RunLevel(&level);
+    spec->elevated = level == TASK_RUNLEVEL_HIGHEST;
+
+    ComPtr<ITriggerCollection> triggers;
+    LONG count = 0;
+    spec->atLogon = false;
+    if (SUCCEEDED(def->get_Triggers(&triggers)) && SUCCEEDED(triggers->get_Count(&count))) {
+        for (LONG i = 1; i <= count; i++) {
+            ComPtr<ITrigger> trigger;
+            TASK_TRIGGER_TYPE2 type;
+            if (SUCCEEDED(triggers->get_Item(i, &trigger)) && SUCCEEDED(trigger->get_Type(&type)) &&
+                type == TASK_TRIGGER_LOGON) {
+                spec->atLogon = true;
+            }
+        }
+    }
+    return true;
 }
 
-bool RegisterTask(ITaskService* service, ITaskFolder* root, const std::wstring& name, const std::wstring& exe,
+bool RegisterTask(ITaskService* service, ITaskFolder* root, const std::wstring& name, const TaskSpec& spec,
                   const std::wstring& account) {
     ComPtr<ITaskDefinition> def;
     if (FAILED(service->NewTask(0, &def))) return false;
@@ -136,15 +196,17 @@ bool RegisterTask(ITaskService* service, ITaskFolder* root, const std::wstring& 
     ComPtr<IRegistrationInfo> info;
     if (SUCCEEDED(def->get_RegistrationInfo(&info))) {
         info->put_Author(Bstr(L"Gõ Nhanh"));
-        info->put_Description(Bstr(L"Khởi động Gõ Nhanh khi đăng nhập (bật/tắt trong Cài đặt của Gõ Nhanh)."));
+        info->put_Description(Bstr(L"Khởi động Gõ Nhanh khi đăng nhập / chạy với quyền quản trị "
+                                   L"(bật/tắt trong Cài đặt của Gõ Nhanh)."));
     }
 
-    // Runs as this user, in their session, without elevation
+    // Runs as this user, in their session; "highest" gives an administrator their full rights
+    // with no UAC prompt (registering such a task needs those rights, hence the one prompt)
     ComPtr<IPrincipal> principal;
     if (FAILED(def->get_Principal(&principal))) return false;
     principal->put_UserId(Bstr(account));
     principal->put_LogonType(TASK_LOGON_INTERACTIVE_TOKEN);
-    principal->put_RunLevel(TASK_RUNLEVEL_LUA);
+    principal->put_RunLevel(spec.elevated ? TASK_RUNLEVEL_HIGHEST : TASK_RUNLEVEL_LUA);
 
     // The defaults suit maintenance jobs, not an app that runs all day: they would skip the
     // start on battery, kill it after 72 hours and run it at low priority (7, which also lowers
@@ -163,14 +225,16 @@ bool RegisterTask(ITaskService* service, ITaskFolder* root, const std::wstring& 
     if (SUCCEEDED(settings->get_IdleSettings(&idle))) idle->put_StopOnIdleEnd(VARIANT_FALSE);
 
     // When this user signs in, with no delay
-    ComPtr<ITriggerCollection> triggers;
-    ComPtr<ITrigger> trigger;
-    ComPtr<ILogonTrigger> logon;
-    if (FAILED(def->get_Triggers(&triggers)) || FAILED(triggers->Create(TASK_TRIGGER_LOGON, &trigger)) ||
-        FAILED(trigger.As(&logon))) {
-        return false;
+    if (spec.atLogon) {
+        ComPtr<ITriggerCollection> triggers;
+        ComPtr<ITrigger> trigger;
+        ComPtr<ILogonTrigger> logon;
+        if (FAILED(def->get_Triggers(&triggers)) || FAILED(triggers->Create(TASK_TRIGGER_LOGON, &trigger)) ||
+            FAILED(trigger.As(&logon))) {
+            return false;
+        }
+        logon->put_UserId(Bstr(account));
     }
-    logon->put_UserId(Bstr(account));
 
     ComPtr<IActionCollection> actions;
     ComPtr<IAction> action;
@@ -179,9 +243,10 @@ bool RegisterTask(ITaskService* service, ITaskFolder* root, const std::wstring& 
         FAILED(action.As(&exec))) {
         return false;
     }
-    exec->put_Path(Bstr(exe));
-    size_t slash = exe.find_last_of(L'\\');
-    if (slash != std::wstring::npos) exec->put_WorkingDirectory(Bstr(exe.substr(0, slash)));
+    exec->put_Path(Bstr(spec.exe));
+    exec->put_Arguments(Bstr(kFromTaskArg));
+    size_t slash = spec.exe.find_last_of(L'\\');
+    if (slash != std::wstring::npos) exec->put_WorkingDirectory(Bstr(spec.exe.substr(0, slash)));
 
     ComPtr<IRegisteredTask> registered;
     return SUCCEEDED(root->RegisterTaskDefinition(Bstr(name), def.Get(), TASK_CREATE_OR_UPDATE,
@@ -189,38 +254,39 @@ bool RegisterTask(ITaskService* service, ITaskFolder* root, const std::wstring& 
                                                   TASK_LOGON_INTERACTIVE_TOKEN, VariantStr(), &registered));
 }
 
-// Applies `on` to the logon task. Returns true when the task now starts this exe at sign-in.
-bool ApplyTask(bool on, const std::wstring& exe) {
+// Brings the task in line with `autoStart` / `elevated`. Returns true when it starts this exe
+// at sign-in (so no Run entry is needed).
+bool ApplyTask(bool autoStart, bool elevated, const std::wstring& exe) {
     std::wstring sid, account;
     if (!CurrentUser(&sid, &account)) return false;
-    // Task names are machine-wide: one task per user
-    const std::wstring name = L"GoNhanh autostart " + sid;
+    const std::wstring name = TaskName(sid);
+    TaskSpec want{ exe, autoStart, elevated };
 
-    HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    bool ok = false;
-    {
-        ComPtr<ITaskService> service;
-        ComPtr<ITaskFolder> root;
-        if (SUCCEEDED(CoCreateInstance(CLSID_TaskScheduler, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&service))) &&
-            SUCCEEDED(service->Connect(VariantStr(), VariantStr(), VariantStr(), VariantStr())) &&
-            SUCCEEDED(service->GetFolder(Bstr(L"\\"), &root))) {
-            if (on) {
-                ok = TaskIsCurrent(root.Get(), name, exe) || RegisterTask(service.Get(), root.Get(), name, exe, account);
-            } else {
-                root->DeleteTask(Bstr(name), 0);
-            }
+    return WithTaskScheduler([&](ITaskService* service, ITaskFolder* root) {
+        if (!autoStart && !elevated) {
+            root->DeleteTask(Bstr(name), 0);
+            return false;
         }
-    }
-    if (SUCCEEDED(init)) CoUninitialize();
-    return ok;
+        TaskSpec have;
+        bool enabled = false;
+        bool exists = ReadTask(root, name, &have, &enabled);
+        bool sameExe = exists && _wcsicmp(have.exe.c_str(), exe.c_str()) == 0;
+        if (exists && enabled && sameExe && have.atLogon == autoStart && have.elevated == elevated) {
+            return autoStart;
+        }
+        if (RegisterTask(service, root, name, want, account)) return autoStart;
+        // Not allowed to write it (an elevated task can only be registered with administrator
+        // rights): an existing task that already starts this exe at sign-in still does the job
+        return autoStart && enabled && sameExe && have.atLogon;
+    });
 }
 
-void Apply(bool on) {
+void Apply(bool autoStart, bool elevated) {
     std::wstring exe = ExePath();
-    bool task = !exe.empty() && ApplyTask(on, exe);
-    // Run entry only when the task couldn't be registered (also removes a Run entry left by
+    bool task = !exe.empty() && ApplyTask(autoStart, elevated, exe);
+    // Run entry only when no task starts GoNhanh at sign-in (also removes a Run entry left by
     // earlier versions once the task exists)
-    SetRunEntry(on && !task, exe);
+    SetRunEntry(autoStart && !task, exe);
 }
 
 }  // namespace
@@ -228,15 +294,16 @@ void Apply(bool on) {
 // Task Scheduler calls can take seconds (3 s seen deleting a task). The caller is the UI thread,
 // which also runs the keyboard hook: blocking it stalls typing and can get the hook removed by
 // Windows. So a worker applies the latest requested state.
-void SetAutoStart(bool on) {
+void SetStartup(bool autoStart, bool elevated) {
     static std::mutex lock;
-    static int requested = -1;  // -1 before the first call
+    static int requested = -1;  // -1 before the first call, else autoStart | elevated << 1
     static int applied = -1;
     static bool working = false;
+    const int state = (autoStart ? 1 : 0) | (elevated ? 2 : 0);
     {
         std::lock_guard<std::mutex> guard(lock);
-        if (requested == static_cast<int>(on)) return;
-        requested = on;
+        if (requested == state) return;
+        requested = state;
         if (working) return;  // the running worker picks up the new state
         working = true;
     }
@@ -251,11 +318,43 @@ void SetAutoStart(bool on) {
                     return;
                 }
             }
-            Apply(want != 0);
+            Apply((want & 1) != 0, (want & 2) != 0);
             std::lock_guard<std::mutex> guard(lock);
             applied = want;
         }
     }).detach();
+}
+
+bool IsProcessElevated() {
+    HANDLE token = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return false;
+    TOKEN_ELEVATION elevation = {};
+    DWORD size = sizeof(elevation);
+    bool elevated = GetTokenInformation(token, TokenElevation, &elevation, size, &size) && elevation.TokenIsElevated;
+    CloseHandle(token);
+    return elevated;
+}
+
+bool IsStartedByTask(const wchar_t* commandLine) {
+    return commandLine && wcsstr(commandLine, kFromTaskArg) != nullptr;
+}
+
+bool RunElevatedTask() {
+    std::wstring sid, account;
+    if (!CurrentUser(&sid, &account)) return false;
+    const std::wstring exe = ExePath();
+    const std::wstring name = TaskName(sid);
+    return WithTaskScheduler([&](ITaskService*, ITaskFolder* root) {
+        TaskSpec have;
+        bool enabled = false;
+        if (!ReadTask(root, name, &have, &enabled) || !enabled || !have.elevated ||
+            _wcsicmp(have.exe.c_str(), exe.c_str()) != 0) {
+            return false;
+        }
+        ComPtr<IRegisteredTask> task;
+        ComPtr<IRunningTask> running;
+        return SUCCEEDED(root->GetTask(Bstr(name), &task)) && SUCCEEDED(task->Run(VariantStr(), &running));
+    });
 }
 
 }  // namespace gonhanh

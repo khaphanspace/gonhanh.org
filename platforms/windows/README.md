@@ -23,6 +23,13 @@ install) with a C++20 Win32 front end and the shared Rust engine linked in as a 
   `Run` entry, which Explorer starts one after another after every other startup app. The app runs
   at high CPU priority so the keyboard hook keeps up when the machine is busy, and re-adds its tray
   icon when the taskbar appears after it or Explorer restarts (`TaskbarCreated`)
+- **Administrator mode** (Settings → advanced → "Chạy với quyền quản trị"): UIPI blocks input from
+  a normal process into elevated windows. Turning it on asks UAC once; an elevated copy
+  (`--elevate=<pid>`) registers the startup task with the highest run level and replaces the
+  running instance. A normal start then hands over to that task (`RunElevatedTask`), so GoNhanh
+  runs elevated with no prompt; task starts carry `--from-task` so a standard user (whose highest
+  run level isn't elevated) doesn't loop. A second launch opens Settings through the control
+  message, which UIPI lets through to an elevated instance
 - Per-monitor DPI aware, toggle sound
 
 ## Performance

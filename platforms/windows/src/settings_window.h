@@ -50,6 +50,8 @@ private:
     void Activate(const HitResult& hit);
     void ToggleRow(int row);
     void SetMethod(int method);
+    void SetRunElevated(bool on);
+    void OnElevateResult(bool started, DWORD error);
     void StartUpdateCheck();
     void ScrollTo(int pos);
     bool ScrollbarGeometry(RECT& track, RECT& thumb) const;

@@ -116,6 +116,7 @@ static LRESULT HandleControlCommand(WPARAM command, LPARAM version) {
         case Command::Telex: setMethod(0); break;
         case Command::Vni: setMethod(1); break;
         case Command::Quit: PostQuitMessage(0); break;  // Same as tray → Thoát, after this reply
+        case Command::OpenSettings: gonhanh::SettingsWindow::Instance().Show(); break;
         default: return 0;
     }
 
@@ -180,6 +181,21 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     }
 }
 
+// Asks the running (normal) instance to quit and waits for it, so an elevated copy can take over
+static void ReplaceRunningInstance(DWORD pid) {
+    HANDLE process = pid ? OpenProcess(SYNCHRONIZE, FALSE, pid) : nullptr;
+    if (HWND running = FindWindowExW(HWND_MESSAGE, nullptr, WINDOW_CLASS, nullptr)) {
+        DWORD_PTR result = 0;
+        SendMessageTimeoutW(running, gonhanh::control::kMessage,
+                            static_cast<WPARAM>(gonhanh::control::Command::Quit), gonhanh::control::kProtocolVersion,
+                            SMTO_ABORTIFHUNG, 2000, &result);
+    }
+    if (process) {
+        WaitForSingleObject(process, 5000);
+        CloseHandle(process);
+    }
+}
+
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPSTR cmdLine, int nShow) {
 #ifdef GONHANH_DEBUG_CONSOLE
     // Create debug console for troubleshooting
@@ -187,6 +203,15 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPSTR cmdLine, int nSho
     console.Create();
     console.Log(L"[STARTUP] GoNhanh starting...");
 #endif
+
+    const wchar_t* commandLine = GetCommandLineW();
+
+    // Switching to administrator rights (Settings → "Chạy với quyền quản trị"): this elevated
+    // copy was started with --elevate=<pid> of the running normal instance. Close that one, then
+    // carry on as the only instance.
+    if (const wchar_t* arg = wcsstr(commandLine, L"--elevate=")) {
+        ReplaceRunningInstance(wcstoul(arg + 10, nullptr, 10));
+    }
 
     // Single instance: a second keyboard hook would process every keystroke twice.
     // Launching again (Start menu, autostart + manual) just opens the running instance's Settings.
@@ -206,7 +231,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPSTR cmdLine, int nSho
         }
         if (running) {
             AllowSetForegroundWindow(ASFW_ANY);  // Let it bring Settings to the front
-            PostMessageW(running, WM_COMMAND, IDM_SETTINGS, 0);  // dropped by UIPI if it's elevated
+            // The control message, not WM_COMMAND: it also reaches an instance running as
+            // administrator (UIPI drops other messages from this normal process)
+            PostMessageW(running, gonhanh::control::kMessage,
+                         static_cast<WPARAM>(gonhanh::control::Command::OpenSettings),
+                         gonhanh::control::kProtocolVersion);
         }
         if (instanceMutex) CloseHandle(instanceMutex);
         return 0;
@@ -231,6 +260,16 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPSTR cmdLine, int nSho
     // Load settings from Registry
     auto& settings = gonhanh::Settings::Instance();
     settings.Load();
+
+    // "Chạy với quyền quản trị" is on but this start has no rights (Start menu, `gonhanh start`, a
+    // Run entry): hand over to the startup task, which starts GoNhanh elevated with no prompt.
+    // Not when the task itself started us: a standard user's highest run level isn't elevated.
+    if (settings.runElevated && !gonhanh::IsProcessElevated() && !gonhanh::IsStartedByTask(commandLine)) {
+        if (instanceMutex) CloseHandle(instanceMutex);  // The elevated instance takes it over
+        if (gonhanh::RunElevatedTask()) return 0;
+        instanceMutex = CreateMutexW(nullptr, FALSE, L"Local\\GoNhanh.SingleInstance");
+    }
+
     settings.ApplyToEngine();
     gonhanh::LogInfo(L"Settings loaded from Registry");
 
@@ -342,7 +381,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPSTR cmdLine, int nSho
 
     // Auto-start: make sure the logon task exists and runs this exe (GoNhanh may have moved, or an
     // earlier version left a Run entry). Runs on a background thread.
-    if (settings.autoStart) gonhanh::SetAutoStart(true);
+    if (settings.autoStart || settings.runElevated) {
+        gonhanh::SetStartup(settings.autoStart, settings.runElevated);
+    }
 
     // Startup work (registry, icons, engine init) is done; give those pages back while idle
     gonhanh::TrimWorkingSet();

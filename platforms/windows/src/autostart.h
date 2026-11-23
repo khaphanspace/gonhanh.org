@@ -2,17 +2,31 @@
 
 namespace gonhanh {
 
-// Start Gõ Nhanh when this user signs in.
+// Gõ Nhanh's startup task in Task Scheduler ("GoNhanh autostart <SID>").
 //
-// On: a Task Scheduler logon task for this user that runs this exe. Explorer starts the
-// HKCU\...\Run entries one after another, each waiting for the previous one, well after sign-in
-// (about 80 s with a handful of apps), so an input method registered there comes up last. A
-// logon task starts at sign-in, in parallel. If the task can't be registered, falls back to Run.
-// Off: removes the task and the Run entry.
+// autoStart: the task has a logon trigger. Explorer starts the HKCU\...\Run entries one after
+// another, each waiting for the previous one, well after sign-in (about 80 s with a handful of
+// apps), so an input method registered there comes up last. A logon task starts at sign-in, in
+// parallel. If the task can't be registered, falls back to Run.
 //
-// Returns at once: a background thread does the work. The task is only rewritten when it is
-// missing, disabled or runs another exe (GoNhanh moved), and a state already requested in this
-// process is not applied again.
-void SetAutoStart(bool on);
+// elevated: the task runs with the highest run level, so Gõ Nhanh has administrator rights and
+// can type into elevated apps (Windows blocks input from a normal process into them). Only an
+// elevated process may register such a task; once it exists, starting it needs no UAC prompt.
+//
+// Neither: the task and the Run entry are removed.
+//
+// Returns at once: a background thread does the work. The task is only rewritten when it
+// differs, and a state already requested in this process is not applied again.
+void SetStartup(bool autoStart, bool elevated);
+
+// This process has administrator rights (elevated token)
+bool IsProcessElevated();
+
+// The process was started by the startup task (its command line carries the task's marker)
+bool IsStartedByTask(const wchar_t* commandLine);
+
+// Starts the startup task if it runs this exe elevated. Lets a normal start (Start menu, `gonhanh
+// start`) hand over to an elevated instance without a UAC prompt. True if the task was started.
+bool RunElevatedTask();
 
 }  // namespace gonhanh
