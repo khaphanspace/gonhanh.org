@@ -6,10 +6,11 @@
 
 namespace gonhanh {
 
-// Settings window: fully custom-painted (Direct2D/DirectWrite), Windows 11 (Fluent) styled
-// with a Mica backdrop where available.
-// Sidebar with app info and links + scrollable page of grouped setting cards.
-// Keyboard and screen readers: implements a11y::Source over its rows, Telex/VNI and sidebar links.
+// Settings window: fully custom-painted (DirectWrite), Windows 11 (Fluent) styled with a Mica
+// backdrop where available. Laid out like the macOS app: a sidebar (logo, version, update status,
+// then Cài đặt / Nâng cao / Giới thiệu at the bottom) and a scrollable page of grouped cards.
+// "Nâng cao" is listed only while "Hiển thị cài đặt nâng cao" is on.
+// Keyboard and screen readers: implements a11y::Source over the pages, rows and links.
 class SettingsWindow : public a11y::Source {
 public:
     static SettingsWindow& Instance();
@@ -27,8 +28,10 @@ private:
     SettingsWindow(const SettingsWindow&) = delete;
     SettingsWindow& operator=(const SettingsWindow&) = delete;
 
+    // Nav: sidebar page (index = Page). About page: Link = Ủng hộ / Báo lỗi / GitHub tiles,
+    // Badge = Unikorn / J2TEAM, AuthorLink / CommunityLink in the credits line.
     enum class Hit {
-        None, Row, Segment, Scrollbar, Link, AuthorLink, CommunityLink, UpdateBadge
+        None, Row, Segment, Scrollbar, Nav, Link, Badge, AuthorLink, CommunityLink, UpdateBadge
     };
     struct HitResult {
         Hit kind = Hit::None;
@@ -39,14 +42,15 @@ private:
 
     void Create();
     void ApplyWindowTheme();
-    void FitWindowToContent();
     void Layout();
     int S(int logical) const;  // Scale logical px to device px
+    void SetPage(int page);
 
-    // Painting (Direct2D into a 32-bit buffer so Mica shows through transparent areas)
+    // Painting (into a 32-bit buffer so Mica shows through transparent areas)
     void Paint(HDC hdc);
     void PaintSidebar();
     void PaintSettings();
+    void PaintAbout();
 
     // Interaction
     HitResult HitTest(POINT pt) const;
@@ -81,7 +85,9 @@ private:
     bool mica_ = false;  // Mica backdrop active (Windows 11 22H2+)
     UINT dpi_ = 96;
 
-    // Settings page layout (content coordinates, i.e. before scrolling)
+    int page_ = 0;  // Cài đặt, Nâng cao, Giới thiệu (kPage* in settings_window.cpp)
+
+    // Page layout (content coordinates, i.e. before scrolling); rows of other pages stay empty
     std::vector<RECT> rowRects_;
     RECT segmentRects_[2] = {};
     int contentHeight_ = 0;
@@ -93,7 +99,9 @@ private:
     float methodAnim_ = 0.0f;
 
     // Hit rects in client coordinates (set while painting)
-    RECT linkRects_[3] = {};  // Sidebar: Ủng hộ, Báo lỗi, GitHub
+    RECT navRects_[3] = {};   // Sidebar pages (Nâng cao empty while hidden)
+    RECT linkRects_[3] = {};  // About: Ủng hộ, Báo lỗi, GitHub
+    RECT badgeRects_[2] = {}; // About: Unikorn, J2TEAM
     RECT authorLinkRect_ = {};
     RECT communityLinkRect_ = {};
     RECT updateBadgeRect_ = {};

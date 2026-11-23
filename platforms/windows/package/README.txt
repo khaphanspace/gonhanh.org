@@ -21,9 +21,10 @@ Bắt đầu
    (icon có màu = tiếng Việt, xám = tiếng Anh). Click phải icon để mở menu và Cài đặt.
 
 Nên bật trong Cài đặt:
-  - "Khởi động cùng Windows": có bộ gõ ngay khi đăng nhập, trước các ứng dụng khác.
-  - Tùy chọn nâng cao → "Chạy với quyền quản trị": để gõ được trong cửa sổ chạy quyền
-    Administrator (Terminal, Task Manager...). Windows chỉ hỏi UAC một lần.
+  - "Khởi động cùng hệ thống": có bộ gõ ngay khi đăng nhập, trước các ứng dụng khác.
+  - "Chạy với quyền quản trị" (trang Nâng cao, hiện khi bật "Hiển thị cài đặt nâng cao"):
+    để gõ được trong cửa sổ chạy quyền Administrator (Terminal, Task Manager...).
+    Windows chỉ hỏi UAC một lần.
 
 
 Gõ tiếng Việt
@@ -39,10 +40,10 @@ dụng, đổi phím chuyển, âm thanh. Dùng được bằng bàn phím và t
 Cập nhật, gỡ cài đặt
 --------------------
 
-Cập nhật: Cài đặt → Tùy chọn nâng cao → bật "Tự kiểm tra bản mới". Khi có bản mới, bấm
+Cập nhật: Cài đặt → trang Nâng cao → bật "Tự kiểm tra bản mới". Khi có bản mới, bấm
 "Có bản mới": Gõ Nhanh tải về, kiểm tra rồi thay bản cũ ngay trong thư mục này.
 
-Gỡ: Cài đặt → Tùy chọn nâng cao → "Gỡ Gõ Nhanh khỏi máy" (hoặc lệnh: gonhanh uninstall).
+Gỡ: Cài đặt → trang Nâng cao → "Gỡ Gõ Nhanh khỏi máy" (hoặc lệnh: gonhanh uninstall).
 Gõ Nhanh gỡ tác vụ khởi động, PATH, lối tắt menu Start rồi xóa các tệp của nó trong thư mục
 này. Cài đặt và bảng gõ tắt được giữ lại, trừ khi chọn xóa cả cài đặt.
 
@@ -54,7 +55,7 @@ bin\gonhanh.exe điều khiển Gõ Nhanh đang chạy từ terminal, script ho�
 pháp với bản macOS/Linux và theo quy ước im-select, nên các plugin Vim tự chuyển bộ gõ khi
 đổi mode dùng được ngay.
 
-Cài: giữ thư mục bin cạnh GoNhanh.exe, mở Cài đặt → Tùy chọn nâng cao → bật "Dòng lệnh
+Cài: giữ thư mục bin cạnh GoNhanh.exe, mở Cài đặt → trang Nâng cao → bật "Dòng lệnh
 gonhanh" (Gõ Nhanh thêm thư mục bin vào PATH của tài khoản), rồi mở terminal MỚI và gõ:
 gonhanh help. Nếu chuyển Gõ Nhanh sang thư mục khác, tắt rồi bật lại mục này.
 

@@ -12,7 +12,7 @@ install) with a C++20 Win32 front end and the shared Rust engine linked in as a 
   hook (keys are swallowed meanwhile; Esc cancels, Backspace restores Ctrl+Space). A key needs
   Ctrl, Alt or Win; a modifier-only hotkey such as Ctrl+Shift fires when its keys are released
   with nothing else pressed in between. Stored as `ToggleHotkey` (vk | modifier bits)
-- **Per-app mode**: remembers Vietnamese/English per application. Settings → advanced →
+- **Per-app mode**: remembers Vietnamese/English per application. Settings → "Nâng cao" page →
   "Ứng dụng đã nhớ" opens a window listing the remembered apps with their icons (exe paths are
   noted on app switches, `HKCU\Software\GoNhanh\AppPaths`; `per_app_dialog.cpp`): toggle
   Vietnamese per app, forget one, or forget all. "App chưa nhớ" (`PerAppDefault`) picks what an
@@ -31,7 +31,7 @@ install) with a C++20 Win32 front end and the shared Rust engine linked in as a 
   `Run` entry, which Explorer starts one after another after every other startup app. The app runs
   at high CPU priority so the keyboard hook keeps up when the machine is busy, and re-adds its tray
   icon when the taskbar appears after it or Explorer restarts (`TaskbarCreated`)
-- **Administrator mode** (Settings → advanced → "Chạy với quyền quản trị"): UIPI blocks input from
+- **Administrator mode** (Settings → "Nâng cao" page → "Chạy với quyền quản trị"): UIPI blocks input from
   a normal process into elevated windows. Turning it on asks UAC once; an elevated copy
   (`--elevate=<pid>`) registers the startup task with the highest run level and replaces the
   running instance. A normal start then hands over to that task (`RunElevatedTask`), so GoNhanh
@@ -43,9 +43,9 @@ install) with a C++20 Win32 front end and the shared Rust engine linked in as a 
   app), with a focus ring after keyboard use; their parts are exposed to UI Automation (names,
   check boxes with their state, buttons, links), so Narrator and NVDA can read and operate them
 - **Start menu shortcut** (`start_menu.cpp`): "Gõ Nhanh.lnk" in the user's Programs folder,
-  created at startup and pointed at the running exe; Settings → advanced → "Hiện trong menu Start"
+  created at startup and pointed at the running exe; Settings → "Nâng cao" page → "Hiện trong menu Start"
   (`StartMenu`) removes it
-- **Uninstall** (`uninstall.cpp`; Settings → advanced → "Gỡ Gõ Nhanh khỏi máy", `gonhanh
+- **Uninstall** (`uninstall.cpp`; Settings → "Nâng cao" page → "Gỡ Gõ Nhanh khỏi máy", `gonhanh
   uninstall`, or `GoNhanh.exe --uninstall`): removes the startup task and Run entry, the PATH entry
   and the shortcut, optionally `HKCU\Software\GoNhanh`, exits, and a hidden `cmd` deletes
   `GoNhanh.exe`, its `README.txt`, `bin\gonhanh.exe` and `*.old` a few seconds later, then the

@@ -35,10 +35,11 @@ using namespace fluent;
 // Layout constants (logical pixels at 96 DPI)
 // ---------------------------------------------------------------------------
 constexpr int kClientW = 780;
-// Otherwise the height fits the content (ContentHeightLogical). The sidebar needs ~160 for the
-// header and ~140 for the link tiles and credits; the basic page (advanced closed) is 330.
-constexpr int kMinClientH = 320;
-constexpr int kSidebarW = 264;
+// Fixed height like the macOS window (pages scroll), never taller than the screen. The sidebar
+// needs ~180 for the header and ~150 for the page list; the About page ~400.
+constexpr int kClientH = 620;
+constexpr int kMinClientH = 440;
+constexpr int kSidebarW = 248;
 constexpr int kPagePadX = 24;
 constexpr int kPagePadTop = 4;      // The (invisible) title bar already spaces the top
 constexpr int kPagePadBottom = 20;
@@ -61,6 +62,10 @@ constexpr wchar_t kIcoChevronDown = 0xE70D;
 constexpr wchar_t kIcoChevronUp = 0xE70E;
 constexpr wchar_t kIcoHeartFill = 0xEB52;
 constexpr wchar_t kIcoBug = 0xEBE8;
+constexpr wchar_t kIcoSettings = 0xE713;   // Gear: Cài đặt
+constexpr wchar_t kIcoRepair = 0xE90F;     // Wrench + screwdriver: Nâng cao
+constexpr wchar_t kIcoBolt = 0xE945;       // Lightning bolt: Giới thiệu, J2TEAM
+constexpr wchar_t kIcoStarFill = 0xE735;   // Unikorn
 
 // GitHub mark (Octicons "mark-github", 16x16 viewBox, MIT License, github.com/primer/octicons)
 const char* kGitHubMark =
@@ -77,13 +82,19 @@ const wchar_t* kUrlRepo = L"https://github.com/khaphanspace/gonhanh.org";
 const wchar_t* kUrlReleases = L"https://github.com/khaphanspace/gonhanh.org/releases";
 const wchar_t* kUrlAuthor = L"https://www.linkedin.com/in/khaphanspace";
 const wchar_t* kUrlContributors = L"https://github.com/khaphanspace/gonhanh.org/blob/main/CONTRIBUTORS.md";
+const wchar_t* kUrlUnikorn = L"https://unikorn.vn/p/gonhanh?ref=gonhanh";
+const wchar_t* kUrlJ2Team = L"https://launch.j2team.dev/products/go-nhanh?ref=gonhanh";
 
 // ---------------------------------------------------------------------------
-// Settings page model
+// Page model: same pages, groups, order and wording as the macOS app (MainSettingsView.swift);
+// Windows-only options (administrator, Start menu, PATH, uninstall...) live on "Nâng cao"
 // ---------------------------------------------------------------------------
 // CliPath: a toggle backed by the user's PATH instead of a Settings field
-// Advanced: shows / hides the advanced groups
-enum class RowKind { Toggle, Method, Hotkey, Shortcuts, CliPath, Advanced, Elevated, PerAppList, PerAppDefault, Uninstall };
+// ShowAdvanced: a toggle for the "Nâng cao" page (a window preference, not a Settings field)
+// EscRestore: a toggle shown with its key (Esc)
+enum class RowKind {
+    Toggle, Method, Hotkey, EscRestore, Shortcuts, ShowAdvanced, CliPath, Elevated, PerAppList, PerAppDefault, Uninstall
+};
 
 struct RowDef {
     RowKind kind;
@@ -91,61 +102,64 @@ struct RowDef {
     const wchar_t* subtitle;     // Static subtitle, may be nullptr
     bool Settings::* field;      // Toggle rows only
     bool inverted;               // Toggle shows !field
+    bool telexOnly;              // Telex sub-option: drawn indented ("↳"), hidden with VNI
 };
 
 struct GroupDef {
-    const wchar_t* title;
+    int page;
     int first;
     int count;
-    bool advanced;  // Shown only after "Tùy chọn nâng cao" is opened
 };
 
-// Most people only ever turn Vietnamese on/off, pick Telex/VNI and start with Windows: those stay
-// in view, everything else sits behind "Tùy chọn nâng cao" (remembered across sessions).
+enum { kPageSettings = 0, kPageAdvanced = 1, kPageAbout = 2 };
+
 const RowDef kRows[] = {
-    // Cơ bản
-    { RowKind::Toggle,    L"Bộ gõ tiếng Việt",        nullptr, &Settings::enabled, false },
-    { RowKind::Method,    L"Kiểu gõ",                 nullptr, nullptr, false },
-    { RowKind::Toggle,    L"Khởi động cùng Windows",  nullptr, &Settings::autoStart, false },
-    // Phím tắt
-    { RowKind::Hotkey,    L"Bật/tắt tiếng Việt",      nullptr, nullptr, false },
-    { RowKind::Shortcuts, L"Bảng gõ tắt",             nullptr, nullptr, false },
-    // Nâng cao (expander)
-    { RowKind::Advanced,  L"Tùy chọn nâng cao",       nullptr, nullptr, false },
-    // Gõ
-    { RowKind::Toggle,    L"Gõ W thành Ư",            nullptr, &Settings::skipWShortcut, true },
-    { RowKind::Toggle,    L"Gõ [ ] thành Ơ Ư",        nullptr, &Settings::bracketShortcut, false },
-    { RowKind::Toggle,    L"Tự khôi phục tiếng Anh",  nullptr, &Settings::autoRestore, false },
-    // Quy tắc gõ
-    { RowKind::Toggle,    L"Đặt dấu kiểu mới",        L"oà thay vì òa, uý thay vì úy", &Settings::modernTone, false },
-    { RowKind::Toggle,    L"Cho phép phụ âm ngoại",   L"z, w, j, f làm phụ âm đầu", &Settings::allowForeignConsonants, false },
-    { RowKind::Toggle,    L"Tự viết hoa đầu câu",     nullptr, &Settings::autoCapitalize, false },
-    // Hệ thống
-    { RowKind::Toggle,    L"Nhớ trạng thái theo app", L"Tự bật/tắt khi chuyển ứng dụng", &Settings::perApp, false },
-    { RowKind::PerAppDefault, L"App chưa nhớ",         nullptr, nullptr, false },
-    { RowKind::PerAppList, L"Ứng dụng đã nhớ",        nullptr, nullptr, false },
-    { RowKind::Toggle,    L"Âm thanh khi bật/tắt",    nullptr, &Settings::sound, false },
-    { RowKind::Elevated,  L"Chạy với quyền quản trị", nullptr, nullptr, false },
-    { RowKind::Toggle,    L"Hiện trong menu Start",   nullptr, &Settings::startMenu, false },
-    { RowKind::CliPath,   L"Dòng lệnh gonhanh",       nullptr, nullptr, false },
-    { RowKind::Toggle,    L"Tự kiểm tra bản mới",     L"Kết nối GitHub khi mở Cài đặt", &Settings::checkUpdates, false },
-    // Gỡ cài đặt
-    { RowKind::Uninstall, L"Gỡ Gõ Nhanh khỏi máy",    nullptr, nullptr, false },
+    // Cài đặt · Bộ gõ
+    { RowKind::Toggle,     L"Bộ gõ tiếng Việt",          nullptr, &Settings::enabled, false, false },
+    { RowKind::Method,     L"Kiểu gõ",                   nullptr, nullptr, false, false },
+    { RowKind::Toggle,     L"Gõ W thành Ư",              nullptr, &Settings::skipWShortcut, true, true },
+    { RowKind::Toggle,     L"Gõ [ ] thành Ơ Ư",          nullptr, &Settings::bracketShortcut, false, true },
+    { RowKind::Toggle,     L"Tự khôi phục tiếng Anh",    nullptr, &Settings::autoRestore, false, true },
+    // Cài đặt · Phím tắt
+    { RowKind::Hotkey,     L"Bật/tắt bộ gõ",             nullptr, nullptr, false, false },
+    { RowKind::EscRestore, L"Hoàn tác dấu vừa gõ",       L"Trả lại phím vừa gõ, vd. việt → vieetj", &Settings::escRestore, false, false },
+    // Cài đặt · Quy tắc gõ
+    { RowKind::Toggle,     L"Đặt dấu kiểu mới",          L"oà thay vì òa, uý thay vì úy", &Settings::modernTone, false, false },
+    { RowKind::Toggle,     L"Cho phép phụ âm ngoại",     L"z, w, j, f làm phụ âm đầu", &Settings::allowForeignConsonants, false, false },
+    { RowKind::Toggle,     L"Tự viết hoa đầu câu",       nullptr, &Settings::autoCapitalize, false, false },
+    // Cài đặt · Mở rộng
+    { RowKind::Shortcuts,  L"Bảng gõ tắt",               nullptr, nullptr, false, false },
+    { RowKind::Toggle,     L"Nhớ trạng thái theo app",   L"Tự bật/tắt khi chuyển ứng dụng", &Settings::perApp, false, false },
+    { RowKind::Toggle,     L"Âm thanh khi bật/tắt",      nullptr, &Settings::sound, false, false },
+    // Cài đặt · Hệ thống
+    { RowKind::Toggle,     L"Khởi động cùng hệ thống",   nullptr, &Settings::autoStart, false, false },
+    { RowKind::ShowAdvanced, L"Hiển thị cài đặt nâng cao", nullptr, nullptr, false, false },
+    // Nâng cao · Theo ứng dụng
+    { RowKind::PerAppDefault, L"App chưa nhớ",           nullptr, nullptr, false, false },
+    { RowKind::PerAppList, L"Ứng dụng đã nhớ",           nullptr, nullptr, false, false },
+    // Nâng cao · Windows
+    { RowKind::Elevated,   L"Chạy với quyền quản trị",   nullptr, nullptr, false, false },
+    { RowKind::Toggle,     L"Hiện trong menu Start",     nullptr, &Settings::startMenu, false, false },
+    { RowKind::CliPath,    L"Dòng lệnh gonhanh",         nullptr, nullptr, false, false },
+    { RowKind::Toggle,     L"Tự kiểm tra bản mới",       L"Kết nối GitHub khi mở Cài đặt", &Settings::checkUpdates, false, false },
+    // Nâng cao · Gỡ cài đặt
+    { RowKind::Uninstall,  L"Gỡ Gõ Nhanh khỏi máy",      nullptr, nullptr, false, false },
 };
 constexpr int kRowCount = static_cast<int>(sizeof(kRows) / sizeof(kRows[0]));
 
 const GroupDef kGroups[] = {
-    { L"Cơ bản", 0, 3, false },
-    { L"Phím tắt", 3, 2, false },
-    { L"Nâng cao", 5, 1, false },
-    { L"Gõ", 6, 3, true },
-    { L"Quy tắc gõ", 9, 3, true },
-    { L"Hệ thống", 12, 8, true },
-    { L"Gỡ cài đặt", 20, 1, true },
+    { kPageSettings, 0, 5 },    // Bộ gõ
+    { kPageSettings, 5, 2 },    // Phím tắt
+    { kPageSettings, 7, 3 },    // Quy tắc gõ
+    { kPageSettings, 10, 3 },   // Mở rộng
+    { kPageSettings, 13, 2 },   // Hệ thống
+    { kPageAdvanced, 15, 2 },   // Theo ứng dụng
+    { kPageAdvanced, 17, 4 },   // Windows
+    { kPageAdvanced, 21, 1 },   // Gỡ cài đặt
 };
 
-// "Tùy chọn nâng cao" open or closed, kept in HKCU\Software\GoNhanh\ShowAdvanced (a window
-// preference, not a typing setting, so not part of Settings)
+// "Hiển thị cài đặt nâng cao": lists the "Nâng cao" page. Kept in HKCU\Software\GoNhanh\ShowAdvanced
+// (a window preference, not a typing setting, so not part of Settings)
 bool g_showAdvanced = false;
 
 void LoadShowAdvanced() {
@@ -159,8 +173,9 @@ void SaveShowAdvanced() {
     RegSetKeyValueW(HKEY_CURRENT_USER, L"Software\\GoNhanh", L"ShowAdvanced", REG_DWORD, &value, sizeof(value));
 }
 
-bool GroupVisible(const GroupDef& group) {
-    return !group.advanced || g_showAdvanced;
+// A row is laid out on its page unless it is a Telex sub-option while VNI is selected
+bool RowVisible(int row) {
+    return !kRows[row].telexOnly || Settings::Instance().method == 0;
 }
 
 // "Chạy với quyền quản trị": this process's rights don't change while it runs
@@ -201,41 +216,27 @@ void ReadCliPathState() {
 }
 
 bool RowIsToggle(const RowDef& row) {
-    return row.kind == RowKind::Toggle || row.kind == RowKind::CliPath || row.kind == RowKind::Elevated;
+    return row.kind == RowKind::Toggle || row.kind == RowKind::CliPath || row.kind == RowKind::Elevated ||
+           row.kind == RowKind::EscRestore || row.kind == RowKind::ShowAdvanced;
 }
 
 bool RowHasSubtitle(const RowDef& row) {
     return row.subtitle != nullptr || row.kind == RowKind::Shortcuts || row.kind == RowKind::CliPath ||
-           row.kind == RowKind::Advanced || row.kind == RowKind::Elevated ||
-           row.kind == RowKind::Hotkey || row.kind == RowKind::PerAppList || row.kind == RowKind::PerAppDefault ||
-           row.kind == RowKind::Uninstall;
+           row.kind == RowKind::Elevated || row.kind == RowKind::Hotkey || row.kind == RowKind::PerAppList ||
+           row.kind == RowKind::PerAppDefault || row.kind == RowKind::Uninstall;
 }
 
 bool RowClickable(const RowDef& row) {
     if (row.kind == RowKind::CliPath) return g_cliPath.available;
-    if (row.kind == RowKind::PerAppList) return true;  // Opens the list, also when empty
-    if (row.kind == RowKind::PerAppDefault || row.kind == RowKind::Uninstall) return true;
-    return row.kind == RowKind::Toggle || row.kind == RowKind::Shortcuts || row.kind == RowKind::Advanced ||
-           row.kind == RowKind::Elevated || row.kind == RowKind::Hotkey;
-}
-
-// Height of the settings page in logical px (visible groups, no scrolling needed)
-int ContentHeightLogical() {
-    int h = kPagePadTop + kPagePadBottom - kGroupGap;
-    for (const auto& group : kGroups) {
-        if (!GroupVisible(group)) continue;
-        for (int i = group.first; i < group.first + group.count; i++) {
-            h += RowHasSubtitle(kRows[i]) ? kRowSubH : kRowH;
-        }
-        h += kGroupGap;
-    }
-    return h;
+    if (row.kind == RowKind::Method) return false;  // Its Telex / VNI segments are
+    return true;
 }
 
 bool ToggleValue(int row) {
     const RowDef& def = kRows[row];
     if (def.kind == RowKind::CliPath) return g_cliPath.on;
     if (def.kind == RowKind::Elevated) return Settings::Instance().runElevated;
+    if (def.kind == RowKind::ShowAdvanced) return g_showAdvanced;
     bool value = Settings::Instance().*(def.field);
     return def.inverted ? !value : value;
 }
@@ -264,6 +265,7 @@ void SettingsWindow::Show() {
 
     scrollPos_ = 0;
     hover_ = {};
+    if (page_ == kPageAdvanced && !g_showAdvanced) page_ = kPageSettings;
     ReadCliPathState();
     g_hotkeyWarning = hotkey::ConflictWarning(Settings::Instance().toggleHotkey);
     SyncToggleAnim(true);
@@ -312,7 +314,8 @@ void SettingsWindow::DestroyIfHidden() {
 void SettingsWindow::Create() {
     if (!InitRenderer()) return;
     HINSTANCE hInst = GetModuleHandle(nullptr);
-    LoadShowAdvanced();  // Before sizing: the window fits the visible groups
+    LoadShowAdvanced();
+    if (page_ == kPageAdvanced && !g_showAdvanced) page_ = kPageSettings;
 
     WNDCLASSEXW wc = { sizeof(wc) };
     wc.lpfnWndProc = WndProc;
@@ -335,13 +338,13 @@ void SettingsWindow::Create() {
     // Close button only: without WS_MINIMIZEBOX Windows also drops the (disabled) maximize button
     const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
     const DWORD exStyle = WS_EX_APPWINDOW;
-    // Tall enough to show every setting without scrolling, but never taller than the screen
+    // A fixed height like the macOS window (pages scroll), but never taller than the screen
     const RECT& work = mi.rcWork;
     auto clientHeight = [&] {
         RECT frame = { 0, 0, 0, 0 };
         AdjustWindowRectExForDpi(&frame, style, FALSE, exStyle, dpi_);
         int available = (work.bottom - work.top) - (frame.bottom - frame.top) - S(24);
-        return (std::max)(S(kMinClientH), (std::min)(S(ContentHeightLogical()), available));
+        return (std::max)(S(kMinClientH), (std::min)(S(kClientH), available));
     };
     RECT rc = { 0, 0, S(kClientW), clientHeight() };
     AdjustWindowRectExForDpi(&rc, style, FALSE, exStyle, dpi_);
@@ -370,30 +373,15 @@ void SettingsWindow::Create() {
     Layout();
 }
 
-// After "Tùy chọn nâng cao" opens or closes: grow or shrink the window to the new content,
-// keeping its top edge (moved up only if it would run off the screen)
-void SettingsWindow::FitWindowToContent() {
-    if (!hwnd_) return;
-    const DWORD style = static_cast<DWORD>(GetWindowLongPtrW(hwnd_, GWL_STYLE));
-    const DWORD exStyle = static_cast<DWORD>(GetWindowLongPtrW(hwnd_, GWL_EXSTYLE));
-    MONITORINFO mi = { sizeof(mi) };
-    GetMonitorInfoW(MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST), &mi);
-    const RECT& work = mi.rcWork;
-
-    RECT frame = { 0, 0, 0, 0 };
-    AdjustWindowRectExForDpi(&frame, style, FALSE, exStyle, dpi_);
-    int available = (work.bottom - work.top) - (frame.bottom - frame.top) - S(24);
-    int clientH = (std::max)(S(kMinClientH), (std::min)(S(ContentHeightLogical()), available));
-
-    RECT rc = { 0, 0, S(kClientW), clientH };
-    AdjustWindowRectExForDpi(&rc, style, FALSE, exStyle, dpi_);
-    int height = rc.bottom - rc.top;
-    RECT current;
-    GetWindowRect(hwnd_, &current);
-    int top = current.top;
-    if (top + height > work.bottom) top = (std::max)(static_cast<int>(work.top), static_cast<int>(work.bottom) - height);
-    SetWindowPos(hwnd_, nullptr, current.left, top, current.right - current.left, height,
-                 SWP_NOZORDER | SWP_NOACTIVATE);
+// Sidebar page switch: the new page starts at its top
+void SettingsWindow::SetPage(int page) {
+    if (page == kPageAdvanced && !g_showAdvanced) page = kPageSettings;
+    if (page == page_) return;
+    StopHotkeyRecording();
+    page_ = page;
+    scrollPos_ = 0;
+    Layout();
+    InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
 void SettingsWindow::ApplyWindowTheme() {
@@ -410,23 +398,32 @@ void SettingsWindow::Layout() {
     int right = ClientWidth(hwnd_) - S(kPagePadX);
 
     rowRects_.assign(kRowCount, RECT{});
+    segmentRects_[0] = segmentRects_[1] = RECT{};
 
-    // No page title or group headings: groups are just cards separated by a gap (like macOS)
+    // No page title or group headings: groups are just cards separated by a gap (like macOS).
+    // Rows of other pages (and hidden Telex options) keep empty rects: not painted, not hit.
     int y = S(kPagePadTop);
+    bool any = false;
     for (const auto& group : kGroups) {
-        if (!GroupVisible(group)) continue;  // Its rows keep empty rects: not painted, not hit
+        if (group.page != page_) continue;
+        bool groupHasRows = false;
         for (int i = group.first; i < group.first + group.count; i++) {
+            if (!RowVisible(i)) continue;
             int h = RowHasSubtitle(kRows[i]) ? S(kRowSubH) : S(kRowH);
             rowRects_[i] = { left, y, right, y + h };
             y += h;
+            groupHasRows = true;
         }
-        y += S(kGroupGap);
+        if (groupHasRows) {
+            y += S(kGroupGap);
+            any = true;
+        }
     }
-    contentHeight_ = y - S(kGroupGap) + S(kPagePadBottom);
+    contentHeight_ = any ? y - S(kGroupGap) + S(kPagePadBottom) : 0;  // About: no scrolling
 
     // Telex | VNI segmented control, right-aligned in the "Kiểu gõ" row
     for (int i = 0; i < kRowCount; i++) {
-        if (kRows[i].kind != RowKind::Method) continue;
+        if (kRows[i].kind != RowKind::Method || IsRectEmpty(&rowRects_[i])) continue;
         const RECT& row = rowRects_[i];
         int segW = S(72);
         int segH = S(28);
@@ -499,7 +496,11 @@ void SettingsWindow::Paint(HDC hdc) {
     // Transparent clear lets Mica show through; solid base when Mica is unavailable
     RenderBuffered(hwnd_, hdc, mica_ ? 0 : Pal().base, [this] {
         PaintSidebar();
-        PaintSettings();
+        if (page_ == kPageAbout) {
+            PaintAbout();
+        } else {
+            PaintSettings();
+        }
     });
 }
 
@@ -507,17 +508,16 @@ void SettingsWindow::PaintSidebar() {
     const Palette& pal = Pal();
     int sidebarW = S(kSidebarW);
 
-    // App header (logo, name, version, tagline) + links from the top; credits at the bottom
+    // Like macOS: logo, name, version + update status at the top; the pages at the bottom
     int centerX = sidebarW / 2;
-    // Compact enough that header + link tiles + credits fit in kMinClientH
-    int logo = S(60);
-    int y = S(kPagePadTop + 8);
+    int logo = S(80);
+    int y = S(kPagePadTop + 12);
     DrawLogo({ centerX - logo / 2, y, centerX - logo / 2 + logo, y + logo });
-    y += logo + S(12);
+    y += logo + S(14);
 
-    DrawStr(L"Gõ Nhanh", { 0, y, sidebarW, y + S(28) },
-            Font(Face::Display, S(20), DWRITE_FONT_WEIGHT_SEMI_BOLD), pal.text, kCenter);
-    y += S(28) + S(8);
+    DrawStr(L"Gõ Nhanh", { 0, y, sidebarW, y + S(30) },
+            Font(Face::Display, S(22), DWRITE_FONT_WEIGHT_BOLD), pal.text, kCenter);
+    y += S(30) + S(8);
 
     std::wstring version = L"v";
     version += GetAppVersion();
@@ -578,87 +578,165 @@ void SettingsWindow::PaintSidebar() {
         }
     }
 
-    y += lineH + S(6);
-
-    // Tagline
-    DrawStr(L"Bộ gõ tiếng Việt nhanh và nhẹ", { S(12), y, sidebarW - S(12), y + S(18) }, smallFont,
-            pal.textSecondary, kCenter);
-    y += S(18) + S(20);
-
-
-    // Credits pinned to the bottom: "Phát triển bởi [Kha Phan] và [Cộng đồng]" / "© 2026 · GPL-3.0"
-    struct Seg { const wchar_t* text; Hit link; };
-    const Seg credits[] = {
-        { L"Phát triển bởi ", Hit::None }, { L"Kha Phan", Hit::AuthorLink },
-        { L" và ", Hit::None }, { L"Cộng đồng", Hit::CommunityLink },
+    // Pages, from the bottom: Cài đặt, Nâng cao (while shown), Giới thiệu
+    struct NavItem { int page; wchar_t glyph; const wchar_t* label; };
+    const NavItem items[] = {
+        { kPageSettings, kIcoSettings, L"Cài đặt" },
+        { kPageAdvanced, kIcoRepair, L"Nâng cao" },
+        { kPageAbout, kIcoBolt, L"Giới thiệu" },
     };
-    int creditH = S(18);
-    int bottom = ClientHeight(hwnd_) - S(20);
-    int creditsW = 0;
-    for (const auto& seg : credits) creditsW += MeasureStr(seg.text, smallFont);
-    // One line when it fits (it does at the default sidebar width); otherwise wrap after the author
-    bool oneLine = creditsW <= sidebarW - S(16);
-    int creditY = bottom - creditH * (oneLine ? 2 : 3);
-    // Links (formerly the About page): three tiles - Ủng hộ, Báo lỗi, GitHub - grouped with the
-    // credits at the bottom; app identity stays at the top
+    const int itemH = S(40);
+    const int itemGap = S(4);
+    const int padX = S(16);
+    int shown = 0;
+    for (const auto& item : items) shown += (item.page != kPageAdvanced || g_showAdvanced) ? 1 : 0;
+    int itemY = ClientHeight(hwnd_) - S(20) - shown * itemH - (shown - 1) * itemGap;
+    IDWriteTextFormat* navFont = Font(Face::Text, S(14));
+    IDWriteTextFormat* navIconFont = Font(Face::Icon, S(16));
+    for (const auto& item : items) {
+        navRects_[item.page] = {};
+        if (item.page == kPageAdvanced && !g_showAdvanced) continue;
+        RECT r = { padX, itemY, sidebarW - padX, itemY + itemH };
+        navRects_[item.page] = r;
+        bool selected = page_ == item.page;
+        bool hovered = hover_.kind == Hit::Nav && hover_.index == item.page;
+        bool pressed = hovered && pressed_ == hover_;
+        ARGB fill = pressed ? pal.navPressed : selected ? pal.navSelected : hovered ? pal.navHover : 0;
+        if (fill) FillRound(r, static_cast<float>(S(6)), fill);
+        if (selected) {
+            // Windows 11 navigation: a short accent pill on the selected page
+            int pillH = S(16);
+            RECT pill = { r.left, (r.top + r.bottom - pillH) / 2, r.left + S(3), (r.top + r.bottom + pillH) / 2 };
+            FillRound(pill, S(3) / 2.0f, pal.accent);
+        }
+        DrawGlyph(item.glyph, { r.left + S(14), r.top, r.left + S(34), r.bottom }, navIconFont,
+                  selected ? pal.text : pal.textSecondary);
+        DrawStr(item.label, { r.left + S(46), r.top, r.right - S(8), r.bottom }, navFont,
+                selected ? pal.text : pal.textSecondary);
+        itemY += itemH + itemGap;
+    }
+}
+
+// Giới thiệu, like the macOS About page: logo, name, tagline, version; Ủng hộ / Báo lỗi / GitHub
+// tiles; Unikorn / J2TEAM badges; credits at the bottom
+void SettingsWindow::PaintAbout() {
+    const Palette& pal = Pal();
+    float scale = dpi_ / 96.0f;
+    int left = S(kSidebarW);
+    int right = ClientWidth(hwnd_);
+    int centerX = (left + right) / 2;
+    int viewH = ClientHeight(hwnd_);
+
+    // The block above the credits, centered vertically
+    const int logo = S(80);
+    const int tileW = S(92), tileH = S(70), tileGap = S(12);
+    const int badgeH = S(32);
+    int blockH = logo + S(14) + S(30) + S(8) + S(20) + S(6) + S(18) + S(28) + tileH + S(20) + badgeH;
+    int y = (std::max)(S(16), (viewH - S(40) - blockH) / 2);
+
+    DrawLogo({ centerX - logo / 2, y, centerX + logo / 2, y + logo });
+    y += logo + S(14);
+    DrawStr(L"Gõ Nhanh", { left, y, right, y + S(30) }, Font(Face::Display, S(22), DWRITE_FONT_WEIGHT_BOLD),
+            pal.text, kCenter);
+    y += S(30) + S(8);
+    DrawStr(L"Bộ gõ tiếng Việt nhanh và nhẹ", { left, y, right, y + S(20) }, Font(Face::Text, S(14)),
+            pal.textSecondary, kCenter);
+    y += S(20) + S(6);
+    std::wstring version = L"Phiên bản v";
+    version += GetAppVersion();
+    DrawStr(version.c_str(), { left, y, right, y + S(18) }, Font(Face::Text, S(12)), pal.textTertiary, kCenter);
+    y += S(18) + S(28);
+
+    // Ủng hộ, Báo lỗi, GitHub
     struct LinkTile { wchar_t glyph; const char* svg; const wchar_t* label; ARGB iconColor; };
     const LinkTile tiles[] = {
         { kIcoHeartFill, nullptr, L"Ủng hộ", pal.heart },
         { kIcoBug, nullptr, L"Báo lỗi", pal.text },
         { 0, kGitHubMark, L"GitHub", pal.text },
     };
-    const int tileGap = S(8);
-    const int tileW = (sidebarW - S(16) * 2 - tileGap * 2) / 3;
-    const int tileH = S(66);
-    const int tilesY = creditY - S(16) - tileH;
-    int tileX = (sidebarW - (tileW * 3 + tileGap * 2)) / 2;
+    int tileX = centerX - (tileW * 3 + tileGap * 2) / 2;
     for (int i = 0; i < 3; i++) {
-        RECT tile = { tileX, tilesY, tileX + tileW, tilesY + tileH };
+        RECT tile = { tileX, y, tileX + tileW, y + tileH };
         linkRects_[i] = tile;
         bool hovered = hover_.kind == Hit::Link && hover_.index == i;
         bool pressed = hovered && pressed_ == hover_;
-        FillRound(tile, static_cast<float>(S(kCardRadius)),
-                  pressed ? pal.cardPressed : hovered ? pal.cardHover : pal.card, pal.cardStroke);
-        RECT icon = { tile.left, tile.top + S(12), tile.right, tile.top + S(34) };
+        FillRound(tile, static_cast<float>(S(8)), pressed ? pal.cardPressed : hovered ? pal.cardHover : pal.card,
+                  pal.cardStroke);
+        RECT icon = { tile.left, tile.top + S(12), tile.right, tile.top + S(36) };
         if (tiles[i].svg) {
-            RECT mark = { (tile.left + tile.right) / 2 - S(10), icon.top + S(1),
-                          (tile.left + tile.right) / 2 + S(10), icon.top + S(21) };
+            RECT mark = { (tile.left + tile.right) / 2 - S(11), icon.top + S(1), (tile.left + tile.right) / 2 + S(11),
+                          icon.top + S(23) };
             FillSvgPath(tiles[i].svg, 16.0f, mark, tiles[i].iconColor);
         } else {
-            DrawGlyph(tiles[i].glyph, icon, Font(Face::Icon, S(20)), tiles[i].iconColor);
+            DrawGlyph(tiles[i].glyph, icon, Font(Face::Icon, S(22)), tiles[i].iconColor);
         }
-        DrawStr(tiles[i].label, { tile.left, tile.top + S(38), tile.right, tile.bottom - S(8) },
-                Font(Face::Text, S(12)), hovered ? pal.text : pal.textSecondary, kCenter);
+        DrawStr(tiles[i].label, { tile.left, tile.top + S(40), tile.right, tile.bottom - S(8) },
+                Font(Face::Text, S(13)), pal.text, kCenter);
         tileX += tileW + tileGap;
     }
+    y += tileH + S(20);
 
-    auto drawLine = [&](const Seg* segs, int count, int lineY) {
-        int total = 0;
-        for (int i = 0; i < count; i++) total += MeasureStr(segs[i].text, smallFont);
-        int x = centerX - total / 2;
-        for (int i = 0; i < count; i++) {
-            int w = MeasureStr(segs[i].text, smallFont);
-            RECT r = { x, lineY, x + w, lineY + creditH };
-            bool isLink = segs[i].link != Hit::None;
-            DrawStr(segs[i].text, r, smallFont, isLink ? pal.accent : pal.textTertiary);
-            if (isLink) {
-                (segs[i].link == Hit::AuthorLink ? authorLinkRect_ : communityLinkRect_) = r;
-                if (hover_.kind == segs[i].link) {
-                    FillRectF({ r.left, r.bottom - S(2), r.right, r.bottom - S(1) }, pal.accent);
-                }
-            }
-            x += w;
-        }
-    };
-    if (oneLine) {
-        drawLine(credits, 4, creditY);
-    } else {
-        const Seg line2[] = { { L"và ", Hit::None }, credits[3] };
-        drawLine(credits, 2, creditY);
-        drawLine(line2, 2, creditY + creditH);
+    // Launch platform badges: icon, name, upvote mark
+    struct BadgeDef { wchar_t glyph; const wchar_t* label; };
+    const BadgeDef badges[] = { { kIcoStarFill, L"Unikorn" }, { kIcoBolt, L"J2TEAM" } };
+    IDWriteTextFormat* badgeFont = Font(Face::Text, S(13), DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    IDWriteTextFormat* caretFont = Font(Face::Text, S(9));
+    const int badgeGap = S(10);
+    int badgeW[2];
+    int badgesW = badgeGap;
+    for (int i = 0; i < 2; i++) {
+        badgeW[i] = S(12) + S(16) + S(8) + MeasureStr(badges[i].label, badgeFont) + S(8) + S(8) + S(12);
+        badgesW += badgeW[i];
     }
-    DrawStr(L"© 2026 · GPL-3.0", { 0, bottom - creditH, sidebarW, bottom }, Font(Face::Text, S(11)),
-            pal.textTertiary, kCenter);
+    int badgeX = centerX - badgesW / 2;
+    for (int i = 0; i < 2; i++) {
+        RECT badge = { badgeX, y, badgeX + badgeW[i], y + badgeH };
+        badgeRects_[i] = badge;
+        bool hovered = hover_.kind == Hit::Badge && hover_.index == i;
+        bool pressed = hovered && pressed_ == hover_;
+        FillRound(badge, static_cast<float>(S(6)), pressed ? pal.cardPressed : hovered ? pal.cardHover : pal.card,
+                  pal.cardStroke);
+        int x = badge.left + S(12);
+        DrawGlyph(badges[i].glyph, { x, badge.top, x + S(16), badge.bottom }, Font(Face::Icon, S(14)),
+                  pal.textSecondary);
+        x += S(16) + S(8);
+        int lw = MeasureStr(badges[i].label, badgeFont);
+        DrawStr(badges[i].label, { x, badge.top, x + lw, badge.bottom }, badgeFont, pal.textSecondary);
+        x += lw + S(8);
+        DrawStr(L"▲", { x, badge.top, x + S(8), badge.bottom }, caretFont, pal.textTertiary);
+        badgeX += badgeW[i] + badgeGap;
+    }
+
+    // Credits: "Phát triển bởi [Kha Phan] và [Cộng đồng] với tất cả ♥"
+    IDWriteTextFormat* creditFont = Font(Face::Text, S(13));
+    struct Seg { const wchar_t* text; Hit link; };
+    const Seg credits[] = {
+        { L"Phát triển bởi ", Hit::None }, { L"Kha Phan", Hit::AuthorLink }, { L" và ", Hit::None },
+        { L"Cộng đồng", Hit::CommunityLink }, { L" với tất cả ", Hit::None },
+    };
+    const int creditH = S(20);
+    const int heartW = S(16);
+    int creditY = viewH - S(24) - creditH;
+    int total = heartW;
+    for (const auto& seg : credits) total += MeasureStr(seg.text, creditFont);
+    int x = centerX - total / 2;
+    for (const auto& seg : credits) {
+        int w = MeasureStr(seg.text, creditFont);
+        RECT r = { x, creditY, x + w, creditY + creditH };
+        bool isLink = seg.link != Hit::None;
+        DrawStr(seg.text, r, creditFont, isLink ? pal.accent : pal.textTertiary);
+        if (isLink) {
+            (seg.link == Hit::AuthorLink ? authorLinkRect_ : communityLinkRect_) = r;
+            if (hover_.kind == seg.link) FillRectF({ r.left, r.bottom - S(2), r.right, r.bottom - S(1) }, pal.accent);
+        }
+        x += w;
+    }
+    DrawGlyph(kIcoHeartFill, { x, creditY, x + heartW, creditY + creditH }, Font(Face::Icon, S(13)), pal.heart);
+
+    if (showFocus_ && GetFocus() == hwnd_ && focus_.kind != Hit::None) {
+        RECT r = TargetRect(focus_);
+        if (!IsRectEmpty(&r)) DrawFocusRing(r, static_cast<float>(S(6)), scale);
+    }
 }
 
 // A row's second line (also its help text for screen readers); `warn`: show it as a warning
@@ -697,8 +775,7 @@ static std::wstring RowSubtitle(const RowDef& def, bool* warn) {
             return g_hotkeyRecording         ? L"Esc để hủy · Backspace về Ctrl+Space"
                    : !g_hotkeyError.empty()   ? g_hotkeyError
                    : !g_hotkeyWarning.empty() ? L"⚠ " + g_hotkeyWarning
-                                              : L"Bấm để đổi phím tắt";
-        case RowKind::Advanced: return g_showAdvanced ? L"Thu gọn" : L"Quy tắc gõ, nhớ theo app, quyền quản trị…";
+                                              : L"Nhấn để thay đổi";
         case RowKind::PerAppDefault: return L"Khi chuyển sang app chưa bật/tắt lần nào";
         case RowKind::Uninstall: return L"Gỡ khởi động, PATH, lối tắt rồi xóa tệp của Gõ Nhanh";
         default: return def.subtitle ? def.subtitle : L"";
@@ -719,9 +796,15 @@ void SettingsWindow::PaintSettings() {
 
     for (size_t gi = 0; gi < std::size(kGroups); gi++) {
         const GroupDef& group = kGroups[gi];
-        if (!GroupVisible(group)) continue;
-        int last = group.first + group.count - 1;
-        RECT card = { left, rowRects_[group.first].top + off, right, rowRects_[last].bottom + off };
+        if (group.page != page_) continue;
+        int first = -1, last = -1;
+        for (int i = group.first; i < group.first + group.count; i++) {
+            if (IsRectEmpty(&rowRects_[i])) continue;
+            if (first < 0) first = i;
+            last = i;
+        }
+        if (first < 0) continue;
+        RECT card = { left, rowRects_[first].top + off, right, rowRects_[last].bottom + off };
         if (card.bottom < 0 || card.top > viewH) continue;
 
         // Each row is filled separately (hovered rows use the hover fill) inside the card's
@@ -729,8 +812,9 @@ void SettingsWindow::PaintSettings() {
         float radius = static_cast<float>(S(kCardRadius));
         PushClipRound(card, radius);
 
-        for (int i = group.first; i <= last; i++) {
+        for (int i = first; i <= last; i++) {
             const RowDef& def = kRows[i];
+            if (IsRectEmpty(&rowRects_[i])) continue;
             RECT row = rowRects_[i];
             OffsetRect(&row, 0, off);
 
@@ -741,15 +825,19 @@ void SettingsWindow::PaintSettings() {
             FillRectF(row, fill);
 
             // Divider between rows, inset to the text column
-            if (i != group.first) {
+            if (i != first) {
                 FillRectF({ row.left + S(kRowPadX), row.top, row.right - S(kRowPadX), row.top + 1 }, pal.divider);
             }
 
-            // Title + optional subtitle
+            // Title + optional subtitle; Telex sub-options are indented under "Kiểu gõ" with "↳"
             int textLeft = row.left + S(kRowPadX);
+            if (def.telexOnly) {
+                DrawStr(L"↳", { textLeft, row.top, textLeft + S(18), row.bottom }, titleFont, pal.textTertiary);
+                textLeft += S(24);
+            }
             // Room for the right-hand control; rows that end in a chevron only need a little
-            bool chevronOnly = def.kind == RowKind::Shortcuts || def.kind == RowKind::Advanced ||
-                               def.kind == RowKind::PerAppList || def.kind == RowKind::Uninstall;
+            bool chevronOnly = def.kind == RowKind::Shortcuts || def.kind == RowKind::PerAppList ||
+                               def.kind == RowKind::Uninstall;
             int textRight = row.right - S(chevronOnly ? 48 : 200);
             ARGB titleColor = def.kind == RowKind::Uninstall ? pal.danger : pal.text;
             bool subtitleWarn = false;  // Shown in the warning color
@@ -770,10 +858,23 @@ void SettingsWindow::PaintSettings() {
                 case RowKind::Toggle:
                 case RowKind::CliPath:
                 case RowKind::Elevated:
+                case RowKind::ShowAdvanced:
                     if (RowClickable(def)) {
                         DrawToggle(controlRight - S(40), midY - S(10), scale, toggleAnim_[i], rowHovered, rowPressed);
                     }
                     break;
+                case RowKind::EscRestore: {
+                    // The key (fixed: Esc) as a keycap left of the switch, like macOS
+                    DrawToggle(controlRight - S(40), midY - S(10), scale, toggleAnim_[i], rowHovered, rowPressed);
+                    IDWriteTextFormat* keyFont = Font(Face::Text, S(12), DWRITE_FONT_WEIGHT_SEMI_BOLD);
+                    int kw = MeasureStr(L"Esc", keyFont) + S(20);
+                    int kr = controlRight - S(40) - S(12);
+                    RECT cap = { kr - kw, midY - S(13), kr, midY + S(13) };
+                    FillRound(cap, static_cast<float>(S(4)), pal.controlFill, pal.controlStroke);
+                    DrawStr(L"Esc", cap, keyFont, Settings::Instance().escRestore ? pal.textSecondary : pal.textTertiary,
+                            kCenter);
+                    break;
+                }
                 case RowKind::Method: {
                     RECT segs[2] = { segmentRects_[0], segmentRects_[1] };
                     OffsetRect(&segs[0], 0, off);
@@ -844,10 +945,7 @@ void SettingsWindow::PaintSettings() {
                     DrawGlyph(kIcoChevron, { controlRight - S(16), row.top, controlRight, row.bottom },
                               smallIconFont, pal.textSecondary);
                     break;
-                case RowKind::Advanced:
-                    DrawGlyph(g_showAdvanced ? kIcoChevronUp : kIcoChevronDown,
-                              { controlRight - S(16), row.top, controlRight, row.bottom }, smallIconFont,
-                              pal.textSecondary);
+                default:
                     break;
             }
         }
@@ -879,11 +977,22 @@ void SettingsWindow::PaintSettings() {
 SettingsWindow::HitResult SettingsWindow::HitTest(POINT pt) const {
     HitResult r;
 
-    // Sidebar: update badge, links, credits
+    // Sidebar: update badge, pages
     if (pt.x < S(kSidebarW)) {
         if (PtInRect(&updateBadgeRect_, pt)) return { Hit::UpdateBadge, 0 };
         for (int i = 0; i < 3; i++) {
+            if (PtInRect(&navRects_[i], pt)) return { Hit::Nav, i };
+        }
+        return r;
+    }
+
+    // Giới thiệu: tiles, badges, credits (no rows, no scrolling)
+    if (page_ == kPageAbout) {
+        for (int i = 0; i < 3; i++) {
             if (PtInRect(&linkRects_[i], pt)) return { Hit::Link, i };
+        }
+        for (int i = 0; i < 2; i++) {
+            if (PtInRect(&badgeRects_[i], pt)) return { Hit::Badge, i };
         }
         if (PtInRect(&authorLinkRect_, pt)) return { Hit::AuthorLink, 0 };
         if (PtInRect(&communityLinkRect_, pt)) return { Hit::CommunityLink, 0 };
@@ -911,9 +1020,15 @@ SettingsWindow::HitResult SettingsWindow::HitTest(POINT pt) const {
 void SettingsWindow::Activate(const HitResult& hit) {
     switch (hit.kind) {
         case Hit::Segment: SetMethod(hit.index); break;
+        case Hit::Nav: SetPage(hit.index); break;
         case Hit::Row:
-            if (kRows[hit.index].kind == RowKind::Toggle) {
+            if (kRows[hit.index].kind == RowKind::Toggle || kRows[hit.index].kind == RowKind::EscRestore) {
                 ToggleRow(hit.index);
+            } else if (kRows[hit.index].kind == RowKind::ShowAdvanced) {
+                // Lists or removes "Nâng cao" in the sidebar (this row is on "Cài đặt")
+                g_showAdvanced = !g_showAdvanced;
+                SaveShowAdvanced();
+                Refresh();
             } else if (kRows[hit.index].kind == RowKind::CliPath) {
                 // Pointing at another copy counts as on: the click removes it; the next one adds this copy
                 SetCliOnPath(!g_cliPath.on);
@@ -942,12 +1057,6 @@ void SettingsWindow::Activate(const HitResult& hit) {
                     SetTimer(hwnd_, kTimerRecord, 15000, nullptr);
                 }
                 InvalidateRect(hwnd_, nullptr, FALSE);
-            } else if (kRows[hit.index].kind == RowKind::Advanced) {
-                g_showAdvanced = !g_showAdvanced;
-                SaveShowAdvanced();
-                FitWindowToContent();  // WM_SIZE is not handled: lay out explicitly
-                Layout();
-                InvalidateRect(hwnd_, nullptr, FALSE);
             }
             break;
         case Hit::Link: {
@@ -955,6 +1064,9 @@ void SettingsWindow::Activate(const HitResult& hit) {
             ShellExecuteW(nullptr, L"open", urls[hit.index], nullptr, nullptr, SW_SHOW);
             break;
         }
+        case Hit::Badge:
+            ShellExecuteW(nullptr, L"open", hit.index == 0 ? kUrlUnikorn : kUrlJ2Team, nullptr, nullptr, SW_SHOW);
+            break;
         case Hit::AuthorLink: ShellExecuteW(nullptr, L"open", kUrlAuthor, nullptr, nullptr, SW_SHOW); break;
         case Hit::CommunityLink: ShellExecuteW(nullptr, L"open", kUrlContributors, nullptr, nullptr, SW_SHOW); break;
         case Hit::UpdateBadge: OnUpdateBadge(); break;
@@ -965,11 +1077,19 @@ void SettingsWindow::Activate(const HitResult& hit) {
 // ===========================================================================
 // Keyboard focus and screen readers (a11y::Source)
 // ===========================================================================
+// Tab order: the page's parts, then the sidebar (update badge, pages), like reading top to bottom
 std::vector<SettingsWindow::HitResult> SettingsWindow::FocusTargets() const {
     std::vector<HitResult> targets;
+    if (page_ == kPageAbout) {
+        for (int i = 0; i < 3; i++) targets.push_back({ Hit::Link, i });
+        for (int i = 0; i < 2; i++) targets.push_back({ Hit::Badge, i });
+        targets.push_back({ Hit::AuthorLink, 0 });
+        targets.push_back({ Hit::CommunityLink, 0 });
+    }
     for (const auto& group : kGroups) {
-        if (!GroupVisible(group)) continue;
+        if (group.page != page_) continue;
         for (int i = group.first; i < group.first + group.count; i++) {
+            if (IsRectEmpty(&rowRects_[i])) continue;
             if (kRows[i].kind == RowKind::Method) {
                 targets.push_back({ Hit::Segment, 0 });
                 targets.push_back({ Hit::Segment, 1 });
@@ -979,9 +1099,10 @@ std::vector<SettingsWindow::HitResult> SettingsWindow::FocusTargets() const {
         }
     }
     if (!IsRectEmpty(&updateBadgeRect_)) targets.push_back({ Hit::UpdateBadge, 0 });
-    for (int i = 0; i < 3; i++) targets.push_back({ Hit::Link, i });
-    targets.push_back({ Hit::AuthorLink, 0 });
-    targets.push_back({ Hit::CommunityLink, 0 });
+    for (int i = 0; i < 3; i++) {
+        if (i == kPageAdvanced && !g_showAdvanced) continue;
+        targets.push_back({ Hit::Nav, i });
+    }
     return targets;
 }
 
@@ -990,7 +1111,9 @@ RECT SettingsWindow::TargetRect(const HitResult& t) const {
     switch (t.kind) {
         case Hit::Row: r = rowRects_[t.index]; OffsetRect(&r, 0, -scrollPos_); break;
         case Hit::Segment: r = segmentRects_[t.index]; OffsetRect(&r, 0, -scrollPos_); break;
+        case Hit::Nav: r = navRects_[t.index]; break;
         case Hit::Link: r = linkRects_[t.index]; break;
+        case Hit::Badge: r = badgeRects_[t.index]; break;
         case Hit::AuthorLink: r = authorLinkRect_; break;
         case Hit::CommunityLink: r = communityLinkRect_; break;
         case Hit::UpdateBadge: r = updateBadgeRect_; break;
@@ -1034,12 +1157,22 @@ a11y::Item SettingsWindow::GetItem(int index) {
         case Hit::UpdateBadge:
             item.name = L"Có bản mới " + UpdateChecker::Instance().GetLatestVersion();
             break;
+        case Hit::Nav: {
+            const wchar_t* names[] = { L"Cài đặt", L"Nâng cao", L"Giới thiệu" };
+            item.name = names[t.index];
+            if (page_ == t.index) item.name += L", đang mở";
+            break;
+        }
         case Hit::Link: {
             const wchar_t* names[] = { L"Ủng hộ", L"Báo lỗi", L"GitHub" };
             item.name = names[t.index];
             item.role = a11y::Role::Link;
             break;
         }
+        case Hit::Badge:
+            item.name = t.index == 0 ? L"Gõ Nhanh trên Unikorn" : L"Gõ Nhanh trên J2TEAM Launch";
+            item.role = a11y::Role::Link;
+            break;
         case Hit::AuthorLink: item.name = L"Kha Phan"; item.role = a11y::Role::Link; break;
         case Hit::CommunityLink: item.name = L"Cộng đồng đóng góp"; item.role = a11y::Role::Link; break;
         default: break;
@@ -1252,6 +1385,7 @@ void SettingsWindow::OnUpdateBadge() {
 
 void SettingsWindow::Refresh() {
     if (!hwnd_ || !visible_) return;
+    Layout();  // Telex options come and go with the input method (also changed from the tray)
     SetTimer(hwnd_, kTimerAnim, 16, nullptr);
     InvalidateRect(hwnd_, nullptr, FALSE);
 }
