@@ -196,11 +196,13 @@ if (Test-Path $ExeSource) {
     Copy-Item $ExeSource "$PublishDir\GoNhanh.exe" -Force
 }
 
-# Command line tool (gonhanh.exe + gn.exe) goes to publish\bin: add that folder to PATH
+# Command line tool (gonhanh.exe + README.txt) goes to publish\bin: add that folder to PATH.
+# bin\ is recreated so files from older builds (gn.exe) don't linger in the package.
 $CliSource = "$LocalBuildDir\$buildType\bin"
 if (Test-Path "$CliSource\gonhanh.exe") {
+    Remove-Item "$PublishDir\bin" -Recurse -Force -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Path "$PublishDir\bin" -Force | Out-Null
-    Copy-Item "$CliSource\gonhanh.exe", "$CliSource\gn.exe" "$PublishDir\bin\" -Force
+    Copy-Item "$CliSource\gonhanh.exe", "$CliSource\README.txt" "$PublishDir\bin\" -Force
 }
 
 Write-Host ""

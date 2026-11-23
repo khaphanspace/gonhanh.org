@@ -1,4 +1,4 @@
-// `gonhanh` / `gn`: control the running Gõ Nhanh from the command line (issue #433).
+// `gonhanh`: control the running Gõ Nhanh from the command line (issue #433).
 //
 // Same commands as the macOS and Linux CLI, following the macism / im-select convention so
 // Vim plugins (im-select.nvim, VSCodeVim, Obsidian Vim Motions...) can switch on mode changes:
@@ -53,7 +53,7 @@ std::wstring Usage() {
     std::wstring s =
         L"Gõ Nhanh - Vietnamese Input Method\n"
         L"\n"
-        L"Cách dùng: gonhanh [lệnh] (hoặc: gn [lệnh])\n"
+        L"Cách dùng: gonhanh [lệnh]\n"
         L"\n"
         L"  (không tham số)  In trạng thái hiện tại: \"vi\" hoặc \"en\"\n";
     for (const HelpEntry& e : kHelp) {
@@ -112,7 +112,7 @@ LRESULT Send(Command command, std::wstring* error, bool* notRunning) {
     HWND app = FindApp();
     if (!app) {
         *notRunning = true;
-        *error = L"Gõ Nhanh chưa chạy. Mở bằng: gn start";
+        *error = L"Gõ Nhanh chưa chạy. Mở bằng: gonhanh start";
         return 0;
     }
     DWORD_PTR result = 0;
@@ -139,7 +139,7 @@ std::wstring AppExePath() {
     DWORD n = GetModuleFileNameW(nullptr, self, MAX_PATH);
     if (n == 0 || n >= MAX_PATH) return {};
     std::wstring path(self, n);
-    for (int i = 0; i < 2; ++i) {  // drop "gn.exe", then "bin"
+    for (int i = 0; i < 2; ++i) {  // drop "gonhanh.exe", then "bin"
         size_t slash = path.find_last_of(L'\\');
         if (slash == std::wstring::npos) return {};
         path.resize(slash);
@@ -169,7 +169,7 @@ int Start() {
     }
     CloseHandle(pi.hThread);
 
-    // Return once it answers, so `gn start && gn vi` works. The wait is bounded by wall-clock
+    // Return once it answers, so `gonhanh start && gonhanh vi` works. The wait is bounded by wall-clock
     // time: a window that exists but doesn't answer makes each Send() take its 1 s timeout.
     const ULONGLONG deadline = GetTickCount64() + 10000;
     int result = -1;
@@ -255,13 +255,13 @@ std::wstring PsLiteral(const wchar_t* text) {
 
 int Completion() {
     std::wstring s =
-        L"# Go Nhanh: Tab completion for gn / gonhanh in PowerShell (ASCII only on purpose).\n"
+        L"# Go Nhanh: Tab completion for gonhanh in PowerShell (ASCII only on purpose).\n"
         L"# Add this line to your $PROFILE (notepad $PROFILE):\n"
-        L"#   gn completion | Out-String | Invoke-Expression\n"
-        L"Register-ArgumentCompleter -Native -CommandName 'gn', 'gonhanh', 'gn.exe', 'gonhanh.exe' -ScriptBlock {\n"
+        L"#   gonhanh completion | Out-String | Invoke-Expression\n"
+        L"Register-ArgumentCompleter -Native -CommandName 'gonhanh', 'gonhanh.exe' -ScriptBlock {\n"
         L"    param($wordToComplete, $commandAst, $cursorPosition)\n"
         L"    $count = $commandAst.CommandElements.Count\n"
-        L"    # Only the first argument: gn <Tab>\n"
+        L"    # Only the first argument: gonhanh <Tab>\n"
         L"    if ($count -gt 2 -or ($count -eq 2 -and $wordToComplete -eq '')) { return }\n"
         L"    @(\n";
     for (const HelpEntry& e : kHelp) {

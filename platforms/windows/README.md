@@ -13,11 +13,12 @@ install) with a C++20 Win32 front end and the shared Rust engine linked in as a 
   system accent color live; tray menu follows the theme
 - **Offline by default**: no network access unless "Tự kiểm tra bản mới" is turned on
 - **Single instance**: launching again opens Settings of the running instance
-- **Command line** (`bin\gonhanh.exe`, `bin\gn.exe`): `gonhanh` prints `vi`/`en`, `gonhanh vi|en`
+- **Command line** (`bin\gonhanh.exe`, guide in `bin\README.txt`; no short `gn` alias, which would
+  clash with Google's `gn` build tool): `gonhanh` prints `vi`/`en`, `gonhanh vi|en`
   switches, plus `on`/`off`/`toggle`/`telex`/`vni`/`status`, `start`/`quit` and `completion`
   (PowerShell Tab completion). Same commands as macOS/Linux
   (`im-select` convention) for Vim mode switching; see [docs/install-windows.md](../../docs/install-windows.md).
-  Settings → "Dòng lệnh gn" adds/removes `bin\` in the user's PATH (`cli_path.cpp`)
+  Settings → "Dòng lệnh gonhanh" adds/removes `bin\` in the user's PATH (`cli_path.cpp`)
 - Per-monitor DPI aware, auto-start option, toggle sound
 
 ## Performance

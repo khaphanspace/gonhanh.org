@@ -102,7 +102,7 @@ const RowDef kRows[] = {
     { RowKind::Toggle,    L"Nhớ trạng thái theo app", L"Tự bật/tắt khi chuyển ứng dụng", &Settings::perApp, false },
     { RowKind::Toggle,    L"Âm thanh khi bật/tắt",    nullptr, &Settings::sound, false },
     { RowKind::Toggle,    L"Khởi động cùng Windows",  nullptr, &Settings::autoStart, false },
-    { RowKind::CliPath,   L"Dòng lệnh gn",            nullptr, nullptr, false },
+    { RowKind::CliPath,   L"Dòng lệnh gonhanh",       nullptr, nullptr, false },
     { RowKind::Toggle,    L"Tự kiểm tra bản mới",     L"Kết nối GitHub khi mở Cài đặt", &Settings::checkUpdates, false },
 };
 constexpr int kRowCount = static_cast<int>(sizeof(kRows) / sizeof(kRows[0]));
@@ -114,7 +114,7 @@ const GroupDef kGroups[] = {
     { L"Hệ thống", 10, 5 },
 };
 
-// `gn` on PATH: read from the registry when the window is shown or activated, not every frame
+// `gonhanh` on PATH: read from the registry when the window is shown or activated, not every frame
 struct CliRow {
     CliPathState state = CliPathState::Missing;
     bool available = false;  // bin\ with the CLI exists next to GoNhanh.exe
@@ -578,8 +578,8 @@ void SettingsWindow::PaintSettings() {
                 subtitle = std::to_wstring(enabled) + L"/" + std::to_wstring(total) + L" đang bật";
             } else if (def.kind == RowKind::CliPath) {
                 switch (g_cliPath.state) {
-                    case CliPathState::Missing: subtitle = L"Không thấy bin\\gn.exe cạnh app"; break;
-                    case CliPathState::Off: subtitle = L"Dùng gn vi, gn en trong terminal"; break;
+                    case CliPathState::Missing: subtitle = L"Không thấy bin\\gonhanh.exe cạnh app"; break;
+                    case CliPathState::Off: subtitle = L"Dùng gonhanh vi, gonhanh en trong terminal"; break;
                     case CliPathState::On: subtitle = L"Đã thêm vào PATH, mở terminal mới"; break;
                     case CliPathState::OtherCopy: subtitle = L"PATH đang trỏ tới bản Gõ Nhanh khác"; break;
                 }

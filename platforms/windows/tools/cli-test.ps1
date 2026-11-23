@@ -1,4 +1,4 @@
-﻿# End-to-end test of the `gonhanh` / `gn` CLI against a real GoNhanh.exe.
+﻿# End-to-end test of the `gonhanh` CLI against a real GoNhanh.exe.
 #
 # Usage (after .\scripts\build-windows.ps1):
 #   .\platforms\windows\tools\cli-test.ps1
@@ -16,8 +16,8 @@ $ErrorActionPreference = "Stop"
 $PublishDir = (Resolve-Path $PublishDir).Path
 $App = Join-Path $PublishDir "GoNhanh.exe"
 $Cli = Join-Path $PublishDir "bin\gonhanh.exe"
-$Gn = Join-Path $PublishDir "bin\gn.exe"
-foreach ($f in $App, $Cli, $Gn) { if (-not (Test-Path $f)) { throw "Not found: $f (build first)" } }
+$Readme = Join-Path $PublishDir "bin\README.txt"
+foreach ($f in $App, $Cli, $Readme) { if (-not (Test-Path $f)) { throw "Not found: $f (build first)" } }
 
 $script:failures = 0
 $script:checks = 0
@@ -96,6 +96,12 @@ try {
     if ($v -match '^Gõ Nhanh v\d+\.\d+\.\d+$') { Write-Host "  ok    version format ($v)" }
     else { $script:failures++; Write-Host "  FAIL  version format: '$v'" -ForegroundColor Red }
 
+    # bin holds only gonhanh.exe and README.txt (it goes on PATH: no other command names)
+    $script:checks++
+    $binFiles = (Get-ChildItem (Split-Path $Cli) -File | ForEach-Object Name | Sort-Object) -join ','
+    if ($binFiles -eq "gonhanh.exe,README.txt") { Write-Host "  ok    bin contents ($binFiles)" }
+    else { $script:failures++; Write-Host "  FAIL  bin contents '$binFiles'" -ForegroundColor Red }
+
     # Tab completion: load the script into a clean PowerShell and ask it to complete
     $script:checks++
     $completion = Invoke-Cli $Cli @("completion")
@@ -104,7 +110,7 @@ try {
 `$ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 & '$Cli' completion | Out-String | Invoke-Expression
-`$r = TabExpansion2 -inputScript 'gn t' -cursorColumn 4
+`$r = TabExpansion2 -inputScript 'gonhanh t' -cursorColumn 9
 (`$r.CompletionMatches | ForEach-Object CompletionText) -join ','
 `$r = TabExpansion2 -inputScript 'gonhanh.exe ' -cursorColumn 12
 `$r.CompletionMatches.Count
@@ -116,13 +122,13 @@ try {
     $ascii = $completion.Out -notmatch '[^\x00-\x7F]'
     if ($completion.Code -eq 0 -and $ascii -and $tabLines[0] -eq "toggle,telex" -and [int]$tabLines[1] -ge 12 -and
         $tabLines[2] -eq "Bật gõ tiếng Việt (im lặng, dùng cho Vim/script)") {
-        Write-Host "  ok    completion (gn t<Tab> -> $($tabLines[0]); $($tabLines[1]) commands; Vietnamese tooltips)"
+        Write-Host "  ok    completion (gonhanh t<Tab> -> $($tabLines[0]); $($tabLines[1]) commands; Vietnamese tooltips)"
     } else {
         $script:failures++
         Write-Host "  FAIL  completion: ascii=$ascii exit=$($completion.Code) out='$($tab.Out)' err='$($tab.Err.Trim())'" -ForegroundColor Red
     }
 
-    Write-Host "Starting with gn start:"
+    Write-Host "Starting with gonhanh start:"
     Check "start"           @("start") 0 "Đã mở Gõ Nhanh."
     $testApp = $true
     Check "start again"     @("start") 0 "Gõ Nhanh đang chạy."
@@ -147,16 +153,13 @@ try {
     Check "off"             @("off") 0 "○ TẮT │ telex"
     Check "on"              @("on") 0 "● BẬT │ telex │ gonhanh"
     Check "status"          @("status") 0 "● BẬT │ telex │ gonhanh"
-    Check "gn alias"        @("status") 0 "● BẬT │ telex │ gonhanh" -exe $Gn
-    Check "gn en"           @("en") 0 "" -exe $Gn
-    Check "gn get"          @() 0 "en" -exe $Gn
 
     $sw = [Diagnostics.Stopwatch]::StartNew()
-    for ($i = 0; $i -lt 20; $i++) { $null = Invoke-Cli $Gn @("en") }
+    for ($i = 0; $i -lt 20; $i++) { $null = Invoke-Cli $Cli @("en") }
     $sw.Stop()
     Write-Host ("  info  {0:N1} ms per call (process start included)" -f ($sw.Elapsed.TotalMilliseconds / 20))
 
-    # Put the starting state back while the app still runs, then close it with gn quit
+    # Put the starting state back while the app still runs, then close it with gonhanh quit
     if ($null -ne $originalEnabled) {
         $null = Invoke-Cli $Cli @($originalMethod)
         if (-not $originalEnabled) { $null = Invoke-Cli $Cli @("en") }

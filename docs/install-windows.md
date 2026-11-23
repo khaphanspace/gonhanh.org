@@ -29,9 +29,9 @@ Gõ Nhanh hoạt động hoàn toàn offline: không quảng cáo, không thu th
 
 ## Dòng lệnh (Vim, script)
 
-`bin\gonhanh.exe` (hoặc `bin\gn.exe`) điều khiển Gõ Nhanh đang chạy, cùng cú pháp với bản macOS/Linux và theo quy ước `im-select`, nên dùng được cho các plugin Vim tự chuyển bộ gõ khi đổi mode.
+`bin\gonhanh.exe` điều khiển Gõ Nhanh đang chạy, cùng cú pháp với bản macOS/Linux và theo quy ước `im-select`, nên dùng được cho các plugin Vim tự chuyển bộ gõ khi đổi mode. Hướng dẫn kèm theo nằm ở `bin\README.txt`. Không có tên ngắn `gn`: tên đó trùng với công cụ build `gn` của Google (Chromium) mà nhiều lập trình viên đã có trong `PATH`.
 
-Để gõ `gn` ở mọi nơi: mở Cài đặt → **Hệ thống** → bật **Dòng lệnh gn**. Gõ Nhanh thêm thư mục `bin` vào `PATH` của tài khoản (tắt để gỡ ra), sau đó mở terminal mới là dùng được. Nếu chuyển Gõ Nhanh sang thư mục khác, tắt rồi bật lại mục này.
+Để gõ `gonhanh` ở mọi nơi: mở Cài đặt → bật **Dòng lệnh gonhanh**. Gõ Nhanh thêm thư mục `bin` vào `PATH` của tài khoản (tắt để gỡ ra), sau đó mở terminal mới là dùng được. Nếu chuyển Gõ Nhanh sang thư mục khác, tắt rồi bật lại mục này.
 
 | Lệnh | Kết quả |
 |------|---------|
@@ -40,17 +40,17 @@ Gõ Nhanh hoạt động hoàn toàn offline: không quảng cáo, không thu th
 | `gonhanh on` / `off` / `toggle` | Bật / tắt / đảo trạng thái, in dòng trạng thái |
 | `gonhanh telex` / `vni` | Đổi kiểu gõ và bật tiếng Việt |
 | `gonhanh status` | Ví dụ `● BẬT │ telex │ gonhanh` |
-| `gonhanh start` / `quit` | Mở Gõ Nhanh (đợi đến khi sẵn sàng, nên dùng được `gn start; gn vi`) / thoát Gõ Nhanh |
+| `gonhanh start` / `quit` | Mở Gõ Nhanh (đợi đến khi sẵn sàng, nên dùng được `gonhanh start; gonhanh vi`) / thoát Gõ Nhanh |
 | `gonhanh completion` | In script gợi ý lệnh khi bấm `Tab` trong PowerShell |
 | `gonhanh version` / `help` | Phiên bản / trợ giúp |
 
-**Gợi ý lệnh bằng Tab (PowerShell):** thêm dòng sau vào `$PROFILE` (mở bằng `notepad $PROFILE`), rồi mở terminal mới. Gõ `gn ` rồi bấm `Tab` để lần lượt hiện các lệnh (`gn t` + `Tab` → `toggle`, `telex`):
+**Gợi ý lệnh bằng Tab (PowerShell):** thêm dòng sau vào `$PROFILE` (mở bằng `notepad $PROFILE`), rồi mở terminal mới. Gõ `gonhanh ` rồi bấm `Tab` để lần lượt hiện các lệnh (`gonhanh t` + `Tab` → `toggle`, `telex`):
 
 ```powershell
-gn completion | Out-String | Invoke-Expression
+gonhanh completion | Out-String | Invoke-Expression
 ```
 
-Lệnh trả mã thoát `0` khi thành công, `1` kèm thông báo lỗi nếu Gõ Nhanh chưa chạy hoặc lệnh sai. Riêng `gn en` vẫn thành công khi Gõ Nhanh chưa chạy (lúc đó gõ phím vốn đã là tiếng Anh), nên Vim không báo lỗi mỗi lần nhấn `Esc`. Mỗi lệnh mất khoảng 10 ms. Lệnh `vi`/`en` không làm gì (không phát âm thanh) nếu trạng thái đã đúng. Dòng lệnh vẫn dùng được khi Gõ Nhanh chạy với quyền Administrator.
+Lệnh trả mã thoát `0` khi thành công, `1` kèm thông báo lỗi nếu Gõ Nhanh chưa chạy hoặc lệnh sai. Riêng `gonhanh en` vẫn thành công khi Gõ Nhanh chưa chạy (lúc đó gõ phím vốn đã là tiếng Anh), nên Vim không báo lỗi mỗi lần nhấn `Esc`. Mỗi lệnh mất khoảng 10 ms. Lệnh `vi`/`en` không làm gì (không phát âm thanh) nếu trạng thái đã đúng. Dòng lệnh vẫn dùng được khi Gõ Nhanh chạy với quyền Administrator.
 
 **Neovim** ([im-select.nvim](https://github.com/keaising/im-select.nvim)):
 
@@ -70,7 +70,7 @@ require("im_select").setup({
 "vim.autoSwitchInputMethod.switchIMCmd": "gonhanh {im}"
 ```
 
-**Obsidian** (Vim Motions → Input method switching): IM binary path là đường dẫn tới `gonhanh.exe`, *Obtain IM arguments* để trống, *Switch IM arguments* là `{im}`, *Normal mode IM* là `en`.
+**Obsidian** (Vim Motions → Input method switching): IM binary path là đường dẫn tới `bin\gonhanh.exe`, *Obtain IM arguments* để trống, *Switch IM arguments* là `{im}`, *Normal mode IM* là `en`.
 
 ## Quy tắc gõ
 

@@ -46,10 +46,10 @@ bool FileExists(const std::wstring& path) {
 }
 
 // A PATH entry holding a Gõ Nhanh CLI, ours or another copy's (an older install, a moved folder,
-// a dev build): both gn.exe and gonhanh.exe, which Google's `gn` build tool doesn't have.
+// a dev build)
 bool IsGoNhanhCliDir(const std::wstring& entry) {
     std::wstring dir = Normalize(entry);
-    return !dir.empty() && FileExists(dir + L"\\gn.exe") && FileExists(dir + L"\\gonhanh.exe");
+    return !dir.empty() && FileExists(dir + L"\\gonhanh.exe");
 }
 
 // PATH without `bin` (any spelling) or any other entry `isGoNhanh` accepts, then with `bin`
@@ -131,7 +131,7 @@ bool SetCliOnPath(bool on) {
     DWORD type;
     if (!ReadUserPath(&path, &type)) return false;
 
-    // Off removes every Gõ Nhanh CLI folder; on also drops other copies so `gn` is this version
+    // Off removes every Gõ Nhanh CLI folder; on also drops other copies so `gonhanh` is this version
     std::wstring result = RebuildPath(path, bin, on, IsGoNhanhCliDir);
     if (result == path) return true;
 

@@ -1,6 +1,6 @@
 #pragma once
 
-// Control protocol between GoNhanh.exe and the `gonhanh` / `gn` command line tool (issue #433).
+// Control protocol between GoNhanh.exe and the `gonhanh` command line tool (issue #433).
 //
 // The CLI finds the app's hidden message-only window and sends it one message with
 // SendMessageTimeout: wParam = command, lParam = protocol version. The app applies the command

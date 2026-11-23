@@ -86,7 +86,7 @@ void CALLBACK WinEventProc(
     }
 }
 
-// Request from the `gonhanh` / `gn` CLI (control_protocol.h). Vim plugins call `vi` / `en` on
+// Request from the `gonhanh` CLI (control_protocol.h). Vim plugins call `vi` / `en` on
 // every mode change, so a command that wouldn't change anything does nothing: no registry write,
 // no toggle sound.
 static LRESULT HandleControlCommand(WPARAM command, LPARAM version) {

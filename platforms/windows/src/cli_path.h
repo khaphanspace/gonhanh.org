@@ -4,7 +4,7 @@
 
 namespace gonhanh {
 
-// The `gonhanh` / `gn` command line tool ships in a bin\ folder next to GoNhanh.exe.
+// The `gonhanh` command line tool ships in a bin\ folder next to GoNhanh.exe.
 // These helpers add that folder to (or remove it from) the user's PATH (HKCU\Environment),
 // so the Settings window can offer it as a toggle instead of asking users to edit PATH.
 
