@@ -173,6 +173,9 @@ bool g_paletteValid = false;
 }  // namespace
 
 bool IsDarkMode() {
+    // Test scripts force a theme without touching the user's setting: GONHANH_TEST_THEME=light|dark
+    wchar_t forced[8] = {};
+    if (GetEnvironmentVariableW(L"GONHANH_TEST_THEME", forced, 8) > 0) return _wcsicmp(forced, L"dark") == 0;
     DWORD value = 1;  // Light if the setting is missing
     DWORD size = sizeof(value);
     RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
