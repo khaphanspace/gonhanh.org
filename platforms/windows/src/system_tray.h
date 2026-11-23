@@ -1,8 +1,6 @@
 #pragma once
 #include <windows.h>
 #include <shellapi.h>
-#include <string>
-#include <vector>
 
 namespace gonhanh {
 
@@ -17,8 +15,6 @@ public:
     void Destroy();
     void UpdateIcon();
     void ShowMenu();
-    // The remembered apps (per-app mode) as a popup menu at `pt`: switch or forget them
-    void ShowPerAppMenu(HWND owner, POINT pt);
     void HandleMessage(WPARAM wParam, LPARAM lParam);
 
 private:
@@ -27,10 +23,6 @@ private:
     SystemTray(const SystemTray&) = delete;
     SystemTray& operator=(const SystemTray&) = delete;
     bool Add();
-    void AppendPerAppItems(HMENU menu);
-    bool HandlePerAppCommand(UINT cmd, HWND owner);  // false: not a per-app item
-
-    std::vector<std::wstring> menuApps_;  // Apps listed in the last per-app menu, by item id
 
     HWND hwnd_ = nullptr;
     NOTIFYICONDATAW nid_ = {};

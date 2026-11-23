@@ -43,6 +43,7 @@ set(GONHANH_SOURCES
     src/shortcuts_dialog.cpp
     src/app_compat.cpp
     src/per_app.cpp
+    src/per_app_dialog.cpp
     src/utils.cpp
     src/debug_console.cpp
     src/update_checker.cpp

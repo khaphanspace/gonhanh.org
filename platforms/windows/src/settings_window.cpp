@@ -8,6 +8,7 @@
 #include "cli_path.h"
 #include "autostart.h"
 #include "per_app.h"
+#include "per_app_dialog.h"
 #include "hotkey.h"
 #include "keyboard_hook.h"
 #include <shellapi.h>
@@ -202,7 +203,7 @@ bool RowHasSubtitle(const RowDef& row) {
 
 bool RowClickable(const RowDef& row) {
     if (row.kind == RowKind::CliPath) return g_cliPath.available;
-    if (row.kind == RowKind::PerAppList) return PerAppMode::Instance().Count() > 0;
+    if (row.kind == RowKind::PerAppList) return true;  // Opens the list, also when empty
     return row.kind == RowKind::Toggle || row.kind == RowKind::Shortcuts || row.kind == RowKind::Advanced ||
            row.kind == RowKind::Elevated || row.kind == RowKind::Hotkey;
 }
@@ -280,7 +281,7 @@ void SettingsWindow::Hide() {
         KillTimer(hwnd_, kTimerAnim);
         ShowWindow(hwnd_, SW_HIDE);
         visible_ = false;
-        if (!ShortcutsDialog::Instance().IsVisible()) {
+        if (!ShortcutsDialog::Instance().IsVisible() && !PerAppDialog::Instance().IsVisible()) {
             DestroyIfHidden();
         }
     }
@@ -688,7 +689,7 @@ void SettingsWindow::PaintSettings() {
             } else if (def.kind == RowKind::PerAppList) {
                 size_t n = PerAppMode::Instance().Count();
                 subtitle = n == 0 ? L"Chưa có: bật/tắt trong một app để nó nhớ"
-                                  : std::to_wstring(n) + L" ứng dụng · bấm để xem, đổi, quên";
+                                  : std::to_wstring(n) + L" ứng dụng · bấm để xem, đổi hoặc quên";
             } else if (def.kind == RowKind::Elevated) {
                 subtitle = ElevatedSubtitle();
             } else if (def.kind == RowKind::Hotkey) {
@@ -774,8 +775,6 @@ void SettingsWindow::PaintSettings() {
                     break;
                 }
                 case RowKind::PerAppList:
-                    if (!RowClickable(def)) break;
-                    [[fallthrough]];
                 case RowKind::Shortcuts:
                     DrawGlyph(kIcoChevron, { controlRight - S(16), row.top, controlRight, row.bottom },
                               smallIconFont, pal.textSecondary);
@@ -852,12 +851,7 @@ void SettingsWindow::Activate(const HitResult& hit) {
             } else if (kRows[hit.index].kind == RowKind::Shortcuts) {
                 ShortcutsDialog::Instance().Show(hwnd_);
             } else if (kRows[hit.index].kind == RowKind::PerAppList) {
-                // The same list as the tray's "Theo ứng dụng", under the row's right edge
-                RECT row = rowRects_[hit.index];
-                POINT pt = { row.right - S(kRowPadX), row.bottom - scrollPos_ };
-                ClientToScreen(hwnd_, &pt);
-                SystemTray::Instance().ShowPerAppMenu(hwnd_, pt);
-                Refresh();
+                PerAppDialog::Instance().Show(hwnd_);
             } else if (kRows[hit.index].kind == RowKind::Elevated) {
                 // On but without rights (e.g. the task lost its run level): a click asks UAC again
                 // instead of turning it off
