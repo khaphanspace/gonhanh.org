@@ -26,7 +26,9 @@ using namespace fluent;
 // Layout constants (logical pixels at 96 DPI)
 // ---------------------------------------------------------------------------
 constexpr int kClientW = 780;
-constexpr int kMinClientH = 480;  // Otherwise the height fits the content (ContentHeightLogical)
+// Otherwise the height fits the content (ContentHeightLogical). The sidebar needs ~160 for the
+// header and ~140 for the link tiles and credits; the basic page (advanced closed) is 320.
+constexpr int kMinClientH = 320;
 constexpr int kSidebarW = 264;
 constexpr int kPagePadX = 24;
 constexpr int kPagePadTop = 4;      // The (invisible) title bar already spaces the top
@@ -459,14 +461,15 @@ void SettingsWindow::PaintSidebar() {
 
     // App header (logo, name, version, tagline) + links from the top; credits at the bottom
     int centerX = sidebarW / 2;
-    int logo = S(72);
+    // Compact enough that header + link tiles + credits fit in kMinClientH
+    int logo = S(60);
     int y = S(kPagePadTop + 8);
     DrawLogo({ centerX - logo / 2, y, centerX - logo / 2 + logo, y + logo });
-    y += logo + S(14);
+    y += logo + S(12);
 
     DrawStr(L"Gõ Nhanh", { 0, y, sidebarW, y + S(28) },
             Font(Face::Display, S(20), DWRITE_FONT_WEIGHT_SEMI_BOLD), pal.text, kCenter);
-    y += S(28) + S(10);
+    y += S(28) + S(8);
 
     std::wstring version = L"v";
     version += GetAppVersion();
