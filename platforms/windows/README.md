@@ -13,7 +13,8 @@ install) with a C++20 Win32 front end and the shared Rust engine linked in as a 
   Ctrl, Alt or Win; a modifier-only hotkey such as Ctrl+Shift fires when its keys are released
   with nothing else pressed in between. Stored as `ToggleHotkey` (vk | modifier bits)
 - **Per-app mode**: remembers Vietnamese/English per application. Settings → advanced →
-  "Ứng dụng đã nhớ" opens a window listing the remembered apps (`per_app_dialog.cpp`): toggle
+  "Ứng dụng đã nhớ" opens a window listing the remembered apps with their icons (exe paths are
+  noted on app switches, `HKCU\Software\GoNhanh\AppPaths`; `per_app_dialog.cpp`): toggle
   Vietnamese per app, forget one, or forget all
 - **Windows 11 look**: Mica backdrop, Fluent cards and toggles, follows light/dark mode and the
   system accent color live; tray menu follows the theme

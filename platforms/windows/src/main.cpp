@@ -62,6 +62,7 @@ void CALLBACK WinEventProc(
         auto& settings = gonhanh::Settings::Instance();
         if (!IsTaskbarWindow(hwnd)) {
             std::wstring appName = appCompat.GetForegroundAppName();
+            gonhanh::PerAppMode::Instance().NotePath(appName, appCompat.GetForegroundAppPath());  // For its icon
             if (!settings.perApp) {
                 // Still track the app, so turning per-app mode on later saves toggles for it
                 gonhanh::PerAppMode::Instance().TrackApp(appName);
@@ -372,6 +373,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPSTR cmdLine, int nSho
     // before the next switch is saved for it
     if (!IsTaskbarWindow(GetForegroundWindow())) {
         std::wstring appName = gonhanh::AppCompat::Instance().GetForegroundAppName();
+        gonhanh::PerAppMode::Instance().NotePath(appName, gonhanh::AppCompat::Instance().GetForegroundAppPath());
         if (settings.perApp && !appName.empty()) {
             bool before = settings.enabled;
             gonhanh::PerAppMode::Instance().SwitchToApp(appName);

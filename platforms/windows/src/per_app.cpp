@@ -5,6 +5,7 @@
 namespace gonhanh {
 
 static const wchar_t* APP_STATES_KEY = L"Software\\GoNhanh\\AppStates";
+static const wchar_t* APP_PATHS_KEY = L"Software\\GoNhanh\\AppPaths";
 
 PerAppMode::PerAppMode() {
     InitializeCriticalSection(&lock_);
@@ -97,8 +98,11 @@ bool PerAppMode::GetAppState(const std::wstring& appName) {
 void PerAppMode::SetAppState(const std::wstring& appName, bool enabled) {
     EnterCriticalSection(&lock_);
     appStates_[appName] = enabled;
+    auto it = paths_.find(appName);
+    std::wstring path = it != paths_.end() ? it->second : std::wstring();
     LeaveCriticalSection(&lock_);
     Save();
+    if (!path.empty()) SavePath(appName, path);  // Newly remembered app: keep its path for the icon
 }
 
 void PerAppMode::SetCurrentAppState(bool enabled) {
@@ -146,6 +150,7 @@ void PerAppMode::Forget(const std::wstring& appName) {
     LeaveCriticalSection(&lock_);
     // Save() only writes the apps still in the map: remove the value itself
     RegDeleteKeyValueW(HKEY_CURRENT_USER, APP_STATES_KEY, appName.c_str());
+    RegDeleteKeyValueW(HKEY_CURRENT_USER, APP_PATHS_KEY, appName.c_str());
 }
 
 void PerAppMode::ForgetAll() {
@@ -153,6 +158,45 @@ void PerAppMode::ForgetAll() {
     appStates_.clear();
     LeaveCriticalSection(&lock_);
     RegDeleteKeyW(HKEY_CURRENT_USER, APP_STATES_KEY);
+    RegDeleteKeyW(HKEY_CURRENT_USER, APP_PATHS_KEY);
+}
+
+void PerAppMode::SavePath(const std::wstring& appName, const std::wstring& path) {
+    wchar_t stored[MAX_PATH] = {};
+    DWORD size = sizeof(stored) - sizeof(wchar_t);
+    if (RegGetValueW(HKEY_CURRENT_USER, APP_PATHS_KEY, appName.c_str(), RRF_RT_REG_SZ, nullptr, stored, &size) ==
+            ERROR_SUCCESS &&
+        _wcsicmp(stored, path.c_str()) == 0) {
+        return;  // Already there: no write on every app switch
+    }
+    RegSetKeyValueW(HKEY_CURRENT_USER, APP_PATHS_KEY, appName.c_str(), REG_SZ, path.c_str(),
+                    static_cast<DWORD>((path.size() + 1) * sizeof(wchar_t)));
+}
+
+void PerAppMode::NotePath(const std::wstring& appName, const std::wstring& path) {
+    if (appName.empty() || path.empty()) return;
+    EnterCriticalSection(&lock_);
+    std::wstring& known = paths_[appName];
+    bool changed = known != path;
+    known = path;
+    bool remembered = appStates_.count(appName) != 0;
+    LeaveCriticalSection(&lock_);
+    if (changed && remembered) SavePath(appName, path);
+}
+
+std::wstring PerAppMode::PathOf(const std::wstring& appName) {
+    EnterCriticalSection(&lock_);
+    auto it = paths_.find(appName);
+    std::wstring path = it != paths_.end() ? it->second : std::wstring();
+    LeaveCriticalSection(&lock_);
+    if (!path.empty()) return path;
+    wchar_t stored[MAX_PATH] = {};
+    DWORD size = sizeof(stored) - sizeof(wchar_t);
+    if (RegGetValueW(HKEY_CURRENT_USER, APP_PATHS_KEY, appName.c_str(), RRF_RT_REG_SZ, nullptr, stored, &size) ==
+        ERROR_SUCCESS) {
+        return stored;
+    }
+    return {};
 }
 
 void PerAppMode::SwitchToApp(const std::wstring& appName) {

@@ -6,6 +6,8 @@
 #include "settings.h"
 #include "settings_window.h"
 #include <windowsx.h>
+#include <shellapi.h>
+#include <tlhelp32.h>
 #include <algorithm>
 
 namespace gonhanh {
@@ -24,10 +26,75 @@ constexpr int kRadius = 6;
 
 constexpr wchar_t kIcoDelete = 0xE74D;
 
+constexpr int kIconSize = 24;
+
 // "Code.exe" -> "Code"
 std::wstring AppLabel(const std::wstring& exe) {
     if (exe.size() > 4 && _wcsicmp(exe.c_str() + exe.size() - 4, L".exe") == 0) return exe.substr(0, exe.size() - 4);
     return exe;
+}
+
+bool FileExists(const std::wstring& path) {
+    DWORD attr = GetFileAttributesW(path.c_str());
+    return attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+// Full path of a remembered app's exe, for its icon. Only the exe name is remembered, so: the
+// path noted when it was last in front, a running process with that name, the search path
+// (System32: Taskmgr.exe, notepad.exe...), then the App Paths registration.
+std::wstring FindExePath(const std::wstring& exe) {
+    std::wstring path = PerAppMode::Instance().PathOf(exe);
+    if (!path.empty() && FileExists(path)) return path;
+
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot != INVALID_HANDLE_VALUE) {
+        PROCESSENTRY32W entry = { sizeof(entry) };
+        for (BOOL ok = Process32FirstW(snapshot, &entry); ok; ok = Process32NextW(snapshot, &entry)) {
+            if (_wcsicmp(entry.szExeFile, exe.c_str()) != 0) continue;
+            if (HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID)) {
+                wchar_t buf[MAX_PATH];
+                DWORD size = MAX_PATH;
+                bool found = QueryFullProcessImageNameW(process, 0, buf, &size) != 0;
+                CloseHandle(process);
+                if (found) {
+                    path = buf;
+                    break;
+                }
+            }
+        }
+        CloseHandle(snapshot);
+        if (!path.empty() && FileExists(path)) return path;
+    }
+
+    wchar_t buf[MAX_PATH];
+    if (SearchPathW(nullptr, exe.c_str(), nullptr, MAX_PATH, buf, nullptr) > 0) return buf;
+
+    std::wstring key = L"Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\" + exe;
+    for (HKEY root : { HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE }) {
+        DWORD size = sizeof(buf);
+        if (RegGetValueW(root, key.c_str(), nullptr, RRF_RT_REG_SZ, nullptr, buf, &size) == ERROR_SUCCESS) {
+            std::wstring p = buf;
+            if (p.size() > 1 && p.front() == L'"') p = p.substr(1, p.find(L'"', 1) - 1);
+            if (FileExists(p)) return p;
+        }
+    }
+    return {};
+}
+
+// The app's own icon at px, or the generic application icon
+std::vector<uint32_t> AppIcon(const std::wstring& exe, int px) {
+    HICON icon = nullptr;
+    std::wstring path = FindExePath(exe);
+    if (!path.empty()) {
+        PrivateExtractIconsW(path.c_str(), 0, px, px, &icon, nullptr, 1, LR_DEFAULTCOLOR);
+    }
+    if (!icon) {
+        SHSTOCKICONINFO info = { sizeof(info) };
+        if (SUCCEEDED(SHGetStockIconInfo(SIID_APPLICATION, SHGSI_ICON | SHGSI_LARGEICON, &info))) icon = info.hIcon;
+    }
+    std::vector<uint32_t> pixels = IconPixels(icon, px);
+    if (icon) DestroyIcon(icon);
+    return pixels;
 }
 
 }  // namespace
@@ -119,6 +186,15 @@ void PerAppDialog::Create(HWND owner) {
 void PerAppDialog::Reload() {
     apps_ = PerAppMode::Instance().Apps();
     currentApp_ = PerAppMode::Instance().CurrentApp();
+    // Icons are looked up once per app (and again after a DPI change)
+    int px = S(kIconSize);
+    if (px != iconPx_) {
+        icons_.clear();
+        iconPx_ = px;
+    }
+    for (const auto& app : apps_) {
+        if (!icons_.count(app.first)) icons_[app.first] = AppIcon(app.first, px);
+    }
     ScrollTo(scrollPos_);
 }
 
@@ -234,7 +310,10 @@ void PerAppDialog::Paint(HDC hdc) {
             DrawToggle(row.left + S(16), midY - S(10), scale, enabled ? 1.0f : 0.0f, toggleHover,
                        toggleHover && pressed_ == hover_);
 
-            int tx = row.left + S(72);
+            int iconX = row.left + S(72);
+            auto icon = icons_.find(app);
+            if (icon != icons_.end()) DrawPixels(icon->second, iconPx_, iconX, midY - iconPx_ / 2);
+            int tx = iconX + S(kIconSize) + S(10);
             std::wstring label = AppLabel(app);
             int nameW = (std::min)(MeasureStr(label.c_str(), nameFont), static_cast<int>(row.right - S(140) - tx));
             DrawStr(label.c_str(), { tx, row.top, tx + nameW + S(2), row.bottom }, nameFont,
@@ -461,6 +540,7 @@ LRESULT CALLBACK PerAppDialog::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
             SetWindowPos(hwnd, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top,
                          SWP_NOZORDER | SWP_NOACTIVATE);
             d->Layout();
+            d->Reload();  // Icons at the new size
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         }

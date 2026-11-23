@@ -1,6 +1,8 @@
 #pragma once
 #include <windows.h>
+#include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -55,6 +57,8 @@ private:
 
     std::vector<std::pair<std::wstring, bool>> apps_;  // exe name, Vietnamese on
     std::wstring currentApp_;
+    std::unordered_map<std::wstring, std::vector<uint32_t>> icons_;  // exe name -> pixels
+    int iconPx_ = 0;
 
     RECT forgetAllRect_ = {};
     RECT listCard_ = {};

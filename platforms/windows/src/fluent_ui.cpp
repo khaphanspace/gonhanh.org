@@ -964,6 +964,46 @@ void DrawLogo(const RECT& dest) {
     }
 }
 
+std::vector<uint32_t> IconPixels(HICON icon, int px) {
+    std::vector<uint32_t> pixels;
+    if (!icon || px <= 0 || !InitRenderer() || !g_r.wic) return pixels;
+    ComPtr<IWICBitmap> bitmap;
+    if (FAILED(g_r.wic->CreateBitmapFromHICON(icon, &bitmap))) return pixels;
+    UINT w = 0, h = 0;
+    bitmap->GetSize(&w, &h);
+    ComPtr<IWICBitmapSource> source = bitmap;
+    ComPtr<IWICBitmapScaler> scaler;
+    if ((w != static_cast<UINT>(px) || h != static_cast<UINT>(px)) && SUCCEEDED(g_r.wic->CreateBitmapScaler(&scaler)) &&
+        SUCCEEDED(scaler->Initialize(bitmap.Get(), px, px, WICBitmapInterpolationModeHighQualityCubic))) {
+        source = scaler;
+    }
+    ComPtr<IWICFormatConverter> converter;
+    pixels.resize(static_cast<size_t>(px) * px);
+    if (FAILED(g_r.wic->CreateFormatConverter(&converter)) ||
+        FAILED(converter->Initialize(source.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr,
+                                     0.0, WICBitmapPaletteTypeMedianCut)) ||
+        FAILED(converter->CopyPixels(nullptr, px * 4, px * px * 4, reinterpret_cast<BYTE*>(pixels.data())))) {
+        pixels.clear();
+    }
+    return pixels;
+}
+
+void DrawPixels(const std::vector<uint32_t>& pixels, int px, int left, int top) {
+    if (!g_c.px || px <= 0 || pixels.size() != static_cast<size_t>(px) * px) return;
+    int x0, y0, x1, y1;
+    if (!PixelBounds(static_cast<float>(left), static_cast<float>(top), static_cast<float>(left + px),
+                     static_cast<float>(top + px), x0, y0, x1, y1))
+        return;
+    const bool clipped = !g_c.clips.empty();
+    for (int y = y0; y < y1; y++) {
+        uint32_t* row = g_c.px + static_cast<size_t>(y) * g_c.w;
+        const uint32_t* src = pixels.data() + static_cast<size_t>(y - top) * px;
+        for (int x = x0; x < x1; x++) {
+            BlendPremultiplied(row[x], src[x - left], clipped ? ClipCoverage(x + 0.5f, y + 0.5f) : 1.0f);
+        }
+    }
+}
+
 // Windows 11 toggle switch. progress: 0 = off, 1 = on.
 void DrawToggle(int x, int y, float scale, float progress, bool hover, bool pressed) {
     const Palette& pal = Pal();

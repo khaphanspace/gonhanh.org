@@ -8,6 +8,7 @@
 #include <dwrite.h>
 #include <cstdint>
 #include <functional>
+#include <vector>
 
 namespace gonhanh {
 namespace fluent {
@@ -67,6 +68,10 @@ void ReleaseRenderResources();
 enum class Face { Text, Display, Icon };
 IDWriteTextFormat* Font(Face face, int px, DWRITE_FONT_WEIGHT weight = DWRITE_FONT_WEIGHT_NORMAL);
 void DrawLogo(const RECT& dest);  // App logo (PNG resource), high-quality scaled to dest
+// An icon as px x px premultiplied BGRA pixels (scaled with WIC); empty on failure. Cache it.
+std::vector<uint32_t> IconPixels(HICON icon, int px);
+// Draws pixels from IconPixels with their top-left at (left, top), inside the current clip
+void DrawPixels(const std::vector<uint32_t>& pixels, int px, int left, int top);
 
 enum Align { kLeft = 0, kCenter = 1, kRight = 2 };
 enum VAlign { kTop = 0, kMiddle = 1, kBottom = 2 };

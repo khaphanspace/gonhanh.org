@@ -53,8 +53,13 @@ std::wstring AppCompat::GetForegroundAppName() {
     // Cache result
     cachedPid_ = pid;
     cachedAppName_ = appName;
+    cachedAppPath_ = fullPath;
 
     return appName;
+}
+
+std::wstring AppCompat::GetForegroundAppPath() {
+    return GetForegroundAppName().empty() ? std::wstring() : cachedAppPath_;
 }
 
 bool AppCompat::IsProblematicApp(const std::wstring& appName) {
