@@ -1,20 +1,41 @@
 #include <windows.h>
 #include <oleacc.h>  // For OBJID_WINDOW, OBJID_CLIENT constants
+#include <commctrl.h>
 #include "rust_bridge.h"
 #include "keyboard_hook.h"
 #include "system_tray.h"
 #include "settings.h"
 #include "settings_window.h"
-#include "about_dialog.h"
 #include "app_compat.h"
 #include "per_app.h"
 #include "utils.h"
 #include "debug_console.h"
 #include "resource.h"
+#include "ime_state.h"
+#include "control_protocol.h"
+#include "autostart.h"
 
-static const wchar_t* WINDOW_CLASS = L"GoNhanhHidden";
+static const wchar_t* WINDOW_CLASS = gonhanh::control::kWindowClass;
+static HWND g_msgWindow = nullptr;
+// Broadcast by Explorer when the taskbar is created: at sign-in (GoNhanh may start first) and
+// after Explorer restarts, which drops every tray icon
+static UINT g_taskbarCreatedMsg = 0;
+static const UINT_PTR kTrayRetryTimer = 1;
 static HWINEVENTHOOK g_foregroundHook = nullptr;
 static HWINEVENTHOOK g_focusHook = nullptr;
+
+// Taskbar, notification area and its overflow flyout
+static bool IsTaskbarWindow(HWND hwnd) {
+    HWND root = hwnd ? GetAncestor(hwnd, GA_ROOT) : nullptr;
+    if (!root) return false;
+    wchar_t cls[64] = {};
+    GetClassNameW(root, cls, 64);
+    return wcscmp(cls, L"Shell_TrayWnd") == 0 ||
+           wcscmp(cls, L"Shell_SecondaryTrayWnd") == 0 ||
+           wcscmp(cls, L"NotifyIconOverflowWindow") == 0 ||
+           wcscmp(cls, L"TopLevelWindowForOverflowXamlIsland") == 0 ||
+           wcscmp(cls, L"XamlExplorerHostIslandWindow") == 0;
+}
 
 // Event-driven foreground app and focus change detection
 void CALLBACK WinEventProc(
@@ -29,65 +50,119 @@ void CALLBACK WinEventProc(
     auto& appCompat = gonhanh::AppCompat::Instance();
 
     if (event == EVENT_SYSTEM_FOREGROUND) {
-        // App switch - clear buffer and detection cache
+        // App switch - clear buffer and detection cache, drop paced text still meant for the
+        // previous window (the rest of it would be typed into the new one)
+        gonhanh::TextInjector::Instance().CancelPendingText();
         ime_clear_all();
         appCompat.ClearDetectionCache();
 
+        // Clicking the tray icon or taskbar makes Explorer's taskbar the foreground window.
+        // Treating that as an app switch would apply (and record) the toggle to explorer.exe
+        // instead of the app the user is typing in, so ignore taskbar/tray surfaces.
         auto& settings = gonhanh::Settings::Instance();
-        if (settings.perApp) {
+        if (!IsTaskbarWindow(hwnd)) {
             std::wstring appName = appCompat.GetForegroundAppName();
-            if (!appName.empty()) {
+            if (!settings.perApp) {
+                // Still track the app, so turning per-app mode on later saves toggles for it
+                gonhanh::PerAppMode::Instance().TrackApp(appName);
+            } else if (!appName.empty()) {
+                bool before = settings.enabled;
                 gonhanh::PerAppMode::Instance().SwitchToApp(appName);
+                if (settings.enabled != before) {
+                    gonhanh::SyncEnabledState();
+                }
             }
         }
     } else if (event == EVENT_OBJECT_FOCUS) {
         // Focus change within app - clear buffer to start fresh in new field
         // Only clear if focus is on a window (idObject == OBJID_WINDOW or client)
         if (idObject == OBJID_WINDOW || idObject == OBJID_CLIENT) {
+            // Focus moved to another control (e.g. another field in the same app): drop paced
+            // text still meant for the previous one. Only when the focused window changes:
+            // Chromium/Electron apps and terminals also fire focus events for the same window
+            // (in-page elements, popups), which must not cut text short.
+            static HWND lastFocus = nullptr;
+            if (hwnd != lastFocus) {
+                if (lastFocus) gonhanh::TextInjector::Instance().CancelPendingText();
+                lastFocus = hwnd;
+            }
             ime_clear_all();
             appCompat.ClearDetectionCache();
         }
     }
 }
 
+// Request from the `gonhanh` CLI (control_protocol.h). Vim plugins call `vi` / `en` on
+// every mode change, so a command that wouldn't change anything does nothing: no registry write,
+// no toggle sound.
+static LRESULT HandleControlCommand(WPARAM command, LPARAM version) {
+    using gonhanh::control::Command;
+    if (version != gonhanh::control::kProtocolVersion) return 0;
+
+    auto& settings = gonhanh::Settings::Instance();
+    auto setEnabled = [&](bool on) {
+        if (settings.enabled != on) gonhanh::SetVietnameseEnabled(on);
+    };
+    auto setMethod = [&](int method) {
+        if (settings.method != method) gonhanh::SetInputMethod(method);
+        setEnabled(true);
+    };
+
+    switch (static_cast<Command>(command)) {
+        case Command::Get: break;
+        case Command::Vi: setEnabled(true); break;
+        case Command::En: setEnabled(false); break;
+        case Command::Toggle: gonhanh::ToggleVietnamese(); break;
+        case Command::Telex: setMethod(0); break;
+        case Command::Vni: setMethod(1); break;
+        case Command::Quit: PostQuitMessage(0); break;  // Same as tray → Thoát, after this reply
+        case Command::OpenSettings: gonhanh::SettingsWindow::Instance().Show(); break;
+        default: return 0;
+    }
+
+    LRESULT result = gonhanh::control::kOk;
+    if (settings.enabled) result |= gonhanh::control::kEnabled;
+    if (settings.method == 1) result |= gonhanh::control::kMethodVni;
+    return result;
+}
+
 LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    if (g_taskbarCreatedMsg && msg == g_taskbarCreatedMsg) {
+        if (gonhanh::SystemTray::Instance().Readd()) KillTimer(g_msgWindow, kTrayRetryTimer);
+        return 0;
+    }
     switch (msg) {
+        case WM_TIMER:
+            // The tray icon couldn't be added at startup: retry until the taskbar takes it
+            if (wParam == kTrayRetryTimer && gonhanh::SystemTray::Instance().Readd()) {
+                KillTimer(hwnd, kTrayRetryTimer);
+            }
+            return 0;
+
+        case gonhanh::control::kMessage:
+            return HandleControlCommand(wParam, lParam);
+
         case WM_TRAYICON:
             gonhanh::SystemTray::Instance().HandleMessage(wParam, lParam);
             return 0;
 
-        case WM_COMMAND: {
-            auto& settings = gonhanh::Settings::Instance();
-            auto& tray = gonhanh::SystemTray::Instance();
+        case WM_TOGGLE_IME:
+            gonhanh::ToggleVietnamese();
+            return 0;
 
+        case WM_COMMAND: {
             switch (LOWORD(wParam)) {
                 case IDM_ENABLE:
-                    settings.enabled = !settings.enabled;
-                    settings.Save();
-                    tray.UpdateIcon();
-                    if (settings.sound) {
-                        gonhanh::PlayToggleSound();
-                    }
+                    gonhanh::ToggleVietnamese();
                     break;
 
                 case IDM_TELEX:
-                    settings.method = 0;
-                    settings.Save();
-                    tray.UpdateIcon();
-                    break;
-
                 case IDM_VNI:
-                    settings.method = 1;
-                    settings.Save();
-                    tray.UpdateIcon();
+                    gonhanh::SetInputMethod(LOWORD(wParam) == IDM_TELEX ? 0 : 1);
                     break;
 
                 case IDM_SETTINGS:
                     gonhanh::SettingsWindow::Instance().Show();
-                    break;
-
-                case IDM_ABOUT:
-                    gonhanh::AboutDialog::Instance().Show();
                     break;
 
                 case IDM_EXIT:
@@ -106,6 +181,21 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     }
 }
 
+// Asks the running (normal) instance to quit and waits for it, so an elevated copy can take over
+static void ReplaceRunningInstance(DWORD pid) {
+    HANDLE process = pid ? OpenProcess(SYNCHRONIZE, FALSE, pid) : nullptr;
+    if (HWND running = FindWindowExW(HWND_MESSAGE, nullptr, WINDOW_CLASS, nullptr)) {
+        DWORD_PTR result = 0;
+        SendMessageTimeoutW(running, gonhanh::control::kMessage,
+                            static_cast<WPARAM>(gonhanh::control::Command::Quit), gonhanh::control::kProtocolVersion,
+                            SMTO_ABORTIFHUNG, 2000, &result);
+    }
+    if (process) {
+        WaitForSingleObject(process, 5000);
+        CloseHandle(process);
+    }
+}
+
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPSTR cmdLine, int nShow) {
 #ifdef GONHANH_DEBUG_CONSOLE
     // Create debug console for troubleshooting
@@ -113,6 +203,49 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPSTR cmdLine, int nSho
     console.Create();
     console.Log(L"[STARTUP] GoNhanh starting...");
 #endif
+
+    const wchar_t* commandLine = GetCommandLineW();
+
+    // Switching to administrator rights (Settings → "Chạy với quyền quản trị"): this elevated
+    // copy was started with --elevate=<pid> of the running normal instance. Close that one, then
+    // carry on as the only instance.
+    if (const wchar_t* arg = wcsstr(commandLine, L"--elevate=")) {
+        ReplaceRunningInstance(wcstoul(arg + 10, nullptr, 10));
+    }
+
+    // Single instance: a second keyboard hook would process every keystroke twice.
+    // Launching again (Start menu, autostart + manual) just opens the running instance's Settings.
+    HANDLE instanceMutex = CreateMutexW(nullptr, FALSE, L"Local\\GoNhanh.SingleInstance");
+    const DWORD mutexError = GetLastError();
+    // ERROR_ACCESS_DENIED: the mutex exists but was created by an instance running as
+    // administrator, which this (normal) process may not open. It is still a running instance.
+    const bool alreadyRunning = instanceMutex ? mutexError == ERROR_ALREADY_EXISTS
+                                              : mutexError == ERROR_ACCESS_DENIED;
+    if (alreadyRunning) {
+        // The first instance may still be starting up (engine, settings) and not have created
+        // its window yet: wait a little for it instead of silently doing nothing
+        HWND running = nullptr;
+        for (int i = 0; i < 50 && !running; ++i) {
+            running = FindWindowExW(HWND_MESSAGE, nullptr, WINDOW_CLASS, nullptr);
+            if (!running) Sleep(100);
+        }
+        if (running) {
+            AllowSetForegroundWindow(ASFW_ANY);  // Let it bring Settings to the front
+            // The control message, not WM_COMMAND: it also reaches an instance running as
+            // administrator (UIPI drops other messages from this normal process)
+            PostMessageW(running, gonhanh::control::kMessage,
+                         static_cast<WPARAM>(gonhanh::control::Command::OpenSettings),
+                         gonhanh::control::kProtocolVersion);
+        }
+        if (instanceMutex) CloseHandle(instanceMutex);
+        return 0;
+    }
+
+    // Every keystroke waits for the keyboard hook. When the machine is busy (builds, games),
+    // a normal-priority hook can miss Windows' hook timeout, so keys lag or skip the engine.
+    // GoNhanh is idle between keys (a few µs per key), so high priority costs other apps nothing.
+    // Not REALTIME: that would outrank the input and disk threads of the system itself.
+    SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
 
     // Initialize COM for common controls
     INITCOMMONCONTROLSEX icc = {};
@@ -127,6 +260,17 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPSTR cmdLine, int nSho
     // Load settings from Registry
     auto& settings = gonhanh::Settings::Instance();
     settings.Load();
+
+    // "Chạy với quyền quản trị" is on but this start has no rights (Start menu, `gonhanh start`, a
+    // Run entry): hand over to the startup task, which starts GoNhanh elevated with no prompt.
+    // Not when the task itself started us: a standard user's highest run level isn't elevated.
+    if (settings.runElevated && !gonhanh::IsProcessElevated() && !gonhanh::IsStartedByTask(commandLine) &&
+        !gonhanh::IsTestMode()) {
+        if (instanceMutex) CloseHandle(instanceMutex);  // The elevated instance takes it over
+        if (gonhanh::RunElevatedTask()) return 0;
+        instanceMutex = CreateMutexW(nullptr, FALSE, L"Local\\GoNhanh.SingleInstance");
+    }
+
     settings.ApplyToEngine();
     gonhanh::LogInfo(L"Settings loaded from Registry");
 
@@ -156,6 +300,26 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPSTR cmdLine, int nSho
         MessageBoxW(NULL, L"Failed to create message window", L"Error", MB_ICONERROR);
         return 1;
     }
+
+    g_msgWindow = hwnd;
+
+    // Message-only windows get no broadcasts: a hidden top-level window listens for TaskbarCreated
+    g_taskbarCreatedMsg = RegisterWindowMessageW(L"TaskbarCreated");
+    WNDCLASSEX watchClass = {};
+    watchClass.cbSize = sizeof(WNDCLASSEX);
+    watchClass.lpfnWndProc = WindowProc;
+    watchClass.hInstance = hInstance;
+    watchClass.lpszClassName = L"GoNhanhTaskbarWatch";
+    RegisterClassEx(&watchClass);
+    HWND watch = CreateWindowEx(WS_EX_TOOLWINDOW, watchClass.lpszClassName, L"", WS_POPUP, 0, 0, 0, 0,
+                                nullptr, nullptr, hInstance, nullptr);
+    if (watch && g_taskbarCreatedMsg) {
+        ChangeWindowMessageFilterEx(watch, g_taskbarCreatedMsg, MSGFLT_ALLOW, nullptr);  // when elevated
+    }
+
+    // When GoNhanh runs as administrator (to type into elevated apps), UIPI drops messages from
+    // the non-elevated `gonhanh` CLI. Let the control message through; it only switches modes.
+    ChangeWindowMessageFilterEx(hwnd, gonhanh::control::kMessage, MSGFLT_ALLOW, nullptr);
 
     // Set up event hooks for app switching and focus change detection
     // Use separate hooks since EVENT_SYSTEM_FOREGROUND and EVENT_OBJECT_FOCUS are not contiguous
@@ -188,14 +352,43 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPSTR cmdLine, int nSho
         MessageBoxW(NULL, L"Failed to install keyboard hook", L"Error", MB_ICONERROR);
         return 1;
     }
+    hook.SetNotifyWindow(hwnd);  // Toggle hotkey -> WM_TOGGLE_IME
+    hook.SetHotkey(settings.toggleHotkey);
 
     // Create system tray icon
     auto& tray = gonhanh::SystemTray::Instance();
     if (!tray.Create(hwnd)) {
-        gonhanh::LogError(L"Failed to create system tray icon");
-        MessageBoxW(NULL, L"Failed to create system tray icon", L"Error", MB_ICONERROR);
-        return 1;
+        // Usually no taskbar yet (started at sign-in before Explorer). Keep typing working and
+        // add the icon on TaskbarCreated, or on this timer if that broadcast was missed.
+        gonhanh::LogError(L"System tray icon not added yet; retrying");
+        SetTimer(hwnd, kTrayRetryTimer, 2000, nullptr);
     }
+
+    // Start with the hook, engine and tray icon all reflecting the saved state
+    gonhanh::SyncEnabledState();
+
+    // The app already in the foreground gets no foreground event until the user switches away:
+    // with per-app mode on, apply its saved state now; either way remember it, so a toggle made
+    // before the next switch is saved for it
+    if (!IsTaskbarWindow(GetForegroundWindow())) {
+        std::wstring appName = gonhanh::AppCompat::Instance().GetForegroundAppName();
+        if (settings.perApp && !appName.empty()) {
+            bool before = settings.enabled;
+            gonhanh::PerAppMode::Instance().SwitchToApp(appName);
+            if (settings.enabled != before) gonhanh::SyncEnabledState();
+        } else {
+            gonhanh::PerAppMode::Instance().TrackApp(appName);
+        }
+    }
+
+    // Auto-start: make sure the logon task exists and runs this exe (GoNhanh may have moved, or an
+    // earlier version left a Run entry). Runs on a background thread.
+    if (settings.autoStart || settings.runElevated) {
+        gonhanh::SetStartup(settings.autoStart, settings.runElevated);
+    }
+
+    // Startup work (registry, icons, engine init) is done; give those pages back while idle
+    gonhanh::TrimWorkingSet();
 
     gonhanh::LogInfo(L"GoNhanh started successfully");
 
