@@ -46,10 +46,30 @@ bool FileExists(const std::wstring& path) {
 }
 
 // A PATH entry holding a Gõ Nhanh CLI, ours or another copy's (an older install, a moved folder,
-// a dev build)
+// a dev build): a "bin" folder with gonhanh.exe, next to the app. Names are case-insensitive, so
+// the app folder (GoNhanh.exe) would also hold "gonhanh.exe": it is not a CLI folder.
 bool IsGoNhanhCliDir(const std::wstring& entry) {
     std::wstring dir = Normalize(entry);
-    return !dir.empty() && FileExists(dir + L"\\gonhanh.exe");
+    size_t slash = dir.find_last_of(L'\\');
+    if (slash == std::wstring::npos || dir.compare(slash + 1, std::wstring::npos, L"bin") != 0) return false;
+    return FileExists(dir + L"\\gonhanh.exe") && FileExists(dir.substr(0, slash) + L"\\gonhanh.exe");
+}
+
+void BroadcastEnvironmentChange() {
+    SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, reinterpret_cast<LPARAM>(L"Environment"),
+                        SMTO_ABORTIFHUNG, 2000, nullptr);
+}
+
+bool WriteUserPath(const std::wstring& value, DWORD type) {
+    HKEY key;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, kEnvKey, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr) !=
+        ERROR_SUCCESS) {
+        return false;
+    }
+    LSTATUS st = RegSetValueExW(key, kPathValue, 0, type, reinterpret_cast<const BYTE*>(value.c_str()),
+                                static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t)));
+    RegCloseKey(key);
+    return st == ERROR_SUCCESS;
 }
 
 // PATH without `bin` (any spelling) or any other entry `isGoNhanh` accepts, then with `bin`
@@ -134,23 +154,24 @@ bool SetCliOnPath(bool on) {
     // Off removes every Gõ Nhanh CLI folder; on also drops other copies so `gonhanh` is this version
     std::wstring result = RebuildPath(path, bin, on, IsGoNhanhCliDir);
     if (result == path) return true;
-
-    HKEY key;
-    if (RegCreateKeyExW(HKEY_CURRENT_USER, kEnvKey, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr) !=
-        ERROR_SUCCESS) {
-        return false;
-    }
-    LSTATUS st = RegSetValueExW(key, kPathValue, 0, type, reinterpret_cast<const BYTE*>(result.c_str()),
-                                static_cast<DWORD>((result.size() + 1) * sizeof(wchar_t)));
-    RegCloseKey(key);
-    if (st != ERROR_SUCCESS) return false;
+    if (!WriteUserPath(result, type)) return false;
 
     // Explorer (and so new terminals) reloads the environment on this broadcast. A hung top-level
     // window can delay it, so it runs off the UI thread.
-    std::thread([] {
-        SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, reinterpret_cast<LPARAM>(L"Environment"),
-                            SMTO_ABORTIFHUNG, 2000, nullptr);
-    }).detach();
+    std::thread(BroadcastEnvironmentChange).detach();
+    return true;
+}
+
+bool RemoveThisCliFromPath() {
+    std::wstring bin = CliBinDir();
+    if (bin.empty()) return true;  // No CLI here: nothing of ours on PATH
+    std::wstring path;
+    DWORD type;
+    if (!ReadUserPath(&path, &type)) return false;
+    std::wstring result = RebuildPath(path, bin, false, [](const std::wstring&) { return false; });
+    if (result == path) return true;
+    if (!WriteUserPath(result, type)) return false;
+    BroadcastEnvironmentChange();  // Here, not on a thread the exit would cut short
     return true;
 }
 

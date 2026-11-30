@@ -68,7 +68,9 @@ inline std::wstring KeyName(uint32_t vk) {
             break;
     }
     if (scan && GetKeyNameTextW(lparam, name, 64) > 0) return name;
-    return L"0x" + std::to_wstring(vk);
+    wchar_t hex[8] = {};
+    swprintf_s(hex, L"0x%02X", vk);  // Virtual-key code, as Windows documents it
+    return hex;
 }
 
 // {"Ctrl", "Shift", "Space"}: one entry per key cap, modifiers first

@@ -202,7 +202,10 @@ if (Test-Path $ExeSource) {
         Start-Sleep -Milliseconds 500
     }
     # Still in use (e.g. by another signed-in user's GoNhanh, which this session can't stop):
-    # a running exe can be renamed, so move it aside; GoNhanh deletes *.old files when it starts
+    # a running exe can be renamed, so move it aside. Copies set aside by earlier builds are
+    # deleted here once they are free (GoNhanh itself only deletes what its updates renamed).
+    Get-ChildItem $PublishDir -Filter "GoNhanh.exe.*.old" -ErrorAction SilentlyContinue |
+        Remove-Item -Force -ErrorAction SilentlyContinue
     $target = "$PublishDir\GoNhanh.exe"
     if (Test-Path $target) {
         try { Remove-Item $target -Force -ErrorAction Stop }

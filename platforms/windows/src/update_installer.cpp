@@ -107,6 +107,24 @@ void ListFiles(const std::wstring& root, const std::wstring& rel, std::vector<st
     FindClose(find);
 }
 
+// The *.old files the last update renamed while they were in use: HKCU\Software\GoNhanh\
+// UpdateLeftovers (REG_MULTI_SZ of full paths). Only these are ever deleted, never other *.old
+// files that may sit in the folder.
+constexpr wchar_t kSettingsKey[] = L"Software\\GoNhanh";
+constexpr wchar_t kLeftoversValue[] = L"UpdateLeftovers";
+
+void WriteLeftovers(const std::vector<std::wstring>& paths) {
+    if (paths.empty()) {
+        RegDeleteKeyValueW(HKEY_CURRENT_USER, kSettingsKey, kLeftoversValue);
+        return;
+    }
+    std::wstring multi;
+    for (const auto& p : paths) multi += p + L'\0';
+    multi += L'\0';
+    RegSetKeyValueW(HKEY_CURRENT_USER, kSettingsKey, kLeftoversValue, REG_MULTI_SZ, multi.data(),
+                    static_cast<DWORD>(multi.size() * sizeof(wchar_t)));
+}
+
 bool RunAndWait(std::wstring commandLine, DWORD timeoutMs) {
     STARTUPINFOW si = { sizeof(si) };
     PROCESS_INFORMATION pi = {};
@@ -470,6 +488,12 @@ void UpdateInstaller::Run(ReleaseAsset asset, HWND notify) {
         rollback();
         return finish(Fail(L"không ghi được vào thư mục của Gõ Nhanh"));
     }
+    // The new version deletes exactly these when it starts (CleanupUpdateLeftovers)
+    std::vector<std::wstring> backups;
+    for (const auto& swap : done) {
+        if (!swap.backup.empty()) backups.push_back(swap.backup);
+    }
+    WriteLeftovers(backups);
 
     // 4. Start the new version; it closes this instance (see --replace in WinMain)
     std::wstring commandLine = L"\"" + self + L"\" --replace=" + std::to_wstring(GetCurrentProcessId());
@@ -478,6 +502,7 @@ void UpdateInstaller::Run(ReleaseAsset asset, HWND notify) {
     if (!CreateProcessW(self.c_str(), commandLine.data(), nullptr, nullptr, FALSE, 0, nullptr, appDir.c_str(), &si,
                         &pi)) {
         rollback();
+        WriteLeftovers({});
         return finish(Fail(L"không khởi động được bản mới"));
     }
     CloseHandle(pi.hThread);
@@ -486,18 +511,34 @@ void UpdateInstaller::Run(ReleaseAsset asset, HWND notify) {
     finish(true);
 }
 
-void CleanupUpdateLeftovers() {
-    std::wstring dir = DirOf(ExePath());
-    if (dir.empty()) return;
-    for (const std::wstring& folder : { dir, dir + L"\\bin" }) {
-        WIN32_FIND_DATAW fd;
-        HANDLE find = FindFirstFileW((folder + L"\\*.old").c_str(), &fd);
-        if (find == INVALID_HANDLE_VALUE) continue;
-        do {
-            if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) DeleteFileW((folder + L"\\" + fd.cFileName).c_str());
-        } while (FindNextFileW(find, &fd));
-        FindClose(find);
+std::vector<std::wstring> UpdateLeftoverFiles() {
+    std::vector<std::wstring> paths;
+    DWORD bytes = 0;
+    if (RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, kLeftoversValue, RRF_RT_REG_MULTI_SZ, nullptr, nullptr,
+                     &bytes) != ERROR_SUCCESS ||
+        bytes == 0) {
+        return paths;
     }
+    std::wstring buf(bytes / sizeof(wchar_t) + 1, L'\0');
+    if (RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, kLeftoversValue, RRF_RT_REG_MULTI_SZ, nullptr, buf.data(),
+                     &bytes) != ERROR_SUCCESS) {
+        return paths;
+    }
+    for (const wchar_t* p = buf.c_str(); *p; p += wcslen(p) + 1) paths.emplace_back(p);
+    return paths;
+}
+
+void CleanupUpdateLeftovers() {
+    std::vector<std::wstring> paths = UpdateLeftoverFiles();
+    if (paths.empty()) return;
+    std::vector<std::wstring> stillThere;  // Still in use (e.g. the previous version not gone yet)
+    for (const auto& path : paths) {
+        if (!DeleteFileW(path.c_str())) {
+            DWORD error = GetLastError();
+            if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) stillThere.push_back(path);
+        }
+    }
+    WriteLeftovers(stillThere);
 }
 
 }  // namespace gonhanh

@@ -11,7 +11,9 @@ install) with a C++20 Win32 front end and the shared Rust engine linked in as a 
 - **Custom toggle hotkey** (`hotkey.h`): Settings records a new combination through the keyboard
   hook (keys are swallowed meanwhile; Esc cancels, Backspace restores Ctrl+Space). A key needs
   Ctrl, Alt or Win; a modifier-only hotkey such as Ctrl+Shift fires when its keys are released
-  with nothing else pressed in between. Stored as `ToggleHotkey` (vk | modifier bits)
+  with nothing else pressed in between, mouse buttons and wheel included (a low-level mouse hook,
+  installed only while such a hotkey is set, so Ctrl+Shift+click still extends a selection).
+  Stored as `ToggleHotkey` (vk | modifier bits)
 - **Per-app mode**: remembers Vietnamese/English per application. Settings → "Nâng cao" page →
   "Ứng dụng đã nhớ" opens a window listing the remembered apps with their icons (exe paths are
   noted on app switches, `HKCU\Software\GoNhanh\AppPaths`; `per_app_dialog.cpp`): toggle
@@ -46,10 +48,13 @@ install) with a C++20 Win32 front end and the shared Rust engine linked in as a 
   created at startup and pointed at the running exe; Settings → "Nâng cao" page → "Hiện trong menu Start"
   (`StartMenu`) removes it
 - **Uninstall** (`uninstall.cpp`; Settings → "Nâng cao" page → "Gỡ Gõ Nhanh khỏi máy", `gonhanh
-  uninstall`, or `GoNhanh.exe --uninstall`): removes the startup task and Run entry, the PATH entry
-  and the shortcut, optionally `HKCU\Software\GoNhanh`, exits, and a hidden `cmd` deletes
-  `GoNhanh.exe`, its `README.txt`, `bin\gonhanh.exe` and `*.old` a few seconds later, then the
-  folders if empty. Other files in the folder are left alone
+  uninstall`, or `GoNhanh.exe --uninstall`): removes the startup task and Run entry, this copy's
+  PATH entry and the shortcut, optionally `HKCU\Software\GoNhanh`, exits, and a hidden `cmd`
+  deletes GoNhanh's own files by name a few seconds later (`GoNhanh.exe`, its `README.txt`,
+  `bin\gonhanh.exe`, and the `*.old` files an update listed in `UpdateLeftovers`), then the folders
+  if empty. Other files in the folder, other `*.old` files included, are left alone
+- **Updates** rename files in use to `*.old` and list them in `HKCU\Software\GoNhanh\UpdateLeftovers`;
+  the next start deletes exactly those
 - Per-monitor DPI aware, toggle sound
 
 ## Performance

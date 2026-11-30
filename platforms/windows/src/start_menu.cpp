@@ -33,7 +33,12 @@ std::wstring ShortcutTarget(const std::wstring& lnk) {
 
 }  // namespace
 
-void SyncStartMenuShortcut(bool on) {
+void SyncStartMenuShortcut(bool on, bool force) {
+    // Settings::Save calls this on every save (Ctrl+Space, app switches...), on the thread that
+    // runs the keyboard hook: only act when the setting changed since the last sync
+    static int lastSynced = -1;
+    if (!force && lastSynced == static_cast<int>(on)) return;
+    lastSynced = on;
     // Test mode (tools/*-test.ps1) runs throwaway copies, which must not show up in Start and
     // Search. It only removes the "(test)" shortcut that earlier test builds created.
     if (IsTestMode()) on = false;

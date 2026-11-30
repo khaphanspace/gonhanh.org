@@ -358,7 +358,40 @@ bool KeyboardHook::Install() {
     return hook_ != nullptr;
 }
 
+void KeyboardHook::SetHotkey(uint32_t hotkey) {
+    hotkey_.store(hotkey, std::memory_order_relaxed);
+    // The keyboard hook doesn't see the mouse: a modifier-only hotkey such as Ctrl+Shift would
+    // fire after Ctrl+Shift+click (extend a selection). Watch mouse buttons only while one is set.
+    const bool wantMouse = hotkey::Vk(hotkey) == 0;
+    if (wantMouse && !mouseHook_) {
+        mouseHook_ = SetWindowsHookEx(WH_MOUSE_LL, LowLevelMouseProc, GetModuleHandle(NULL), 0);
+    } else if (!wantMouse && mouseHook_) {
+        UnhookWindowsHookEx(mouseHook_);
+        mouseHook_ = nullptr;
+    }
+}
+
+LRESULT CALLBACK KeyboardHook::LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam) {
+    if (nCode == HC_ACTION && g_instance) {
+        switch (wParam) {
+            case WM_LBUTTONDOWN:
+            case WM_RBUTTONDOWN:
+            case WM_MBUTTONDOWN:
+            case WM_XBUTTONDOWN:
+            case WM_MOUSEWHEEL:
+            case WM_MOUSEHWHEEL:
+                g_instance->tapClean_ = false;  // Same thread as the keyboard hook
+                break;
+        }
+    }
+    return CallNextHookEx(NULL, nCode, wParam, lParam);
+}
+
 void KeyboardHook::Uninstall() {
+    if (mouseHook_) {
+        UnhookWindowsHookEx(mouseHook_);
+        mouseHook_ = nullptr;
+    }
     if (hook_) {
         UnhookWindowsHookEx(hook_);
         hook_ = nullptr;

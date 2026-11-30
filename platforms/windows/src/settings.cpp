@@ -152,12 +152,8 @@ void Settings::Save() {
 
     // Startup task (Run entry as fallback); does nothing unless these settings changed
     SetStartup(autoStart, runElevated);
-    // Start menu shortcut: only touched when the setting changed (checked fully at startup)
-    static int startMenuApplied = -1;
-    if (startMenuApplied != static_cast<int>(startMenu)) {
-        startMenuApplied = startMenu;
-        SyncStartMenuShortcut(startMenu);
-    }
+    // Start menu shortcut: only touched when the setting changed since startup's full check
+    SyncStartMenuShortcut(startMenu);
 
     // Apply to engine
     ApplyToEngine();

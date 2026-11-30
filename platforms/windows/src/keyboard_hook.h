@@ -94,8 +94,8 @@ public:
     void SetEnabled(bool enabled);
     // Window that receives WM_TOGGLE_IME when the toggle hotkey is pressed
     void SetNotifyWindow(HWND hwnd) { notifyHwnd_ = hwnd; }
-    // Toggle hotkey (hotkey.h encoding), set from the UI thread
-    void SetHotkey(uint32_t hotkey) { hotkey_.store(hotkey, std::memory_order_relaxed); }
+    // Toggle hotkey (hotkey.h encoding), set from the UI thread (the one that installed the hook)
+    void SetHotkey(uint32_t hotkey);
     // Settings records a new hotkey: the next key combination is swallowed and posted to `hwnd`
     // as WM_HOTKEY_RECORDED (wParam = combination, 0 = cancelled with Esc)
     void StartRecording(HWND hwnd);
@@ -108,12 +108,16 @@ private:
     KeyboardHook& operator=(const KeyboardHook&) = delete;
 
     static LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam);
+    // Only while a modifier-only hotkey is set: a click or wheel turn between pressing and
+    // releasing its modifiers (Ctrl+Shift+click) is not a toggle
+    static LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam);
     void TrackModifiers(const KBDLLHOOKSTRUCT& kb, bool keyDown);
     uint32_t CurrentMods() const;  // hotkey::kCtrl | kAlt | kShift | kWin
     void RecordKey(HWND target, DWORD vk, bool keyDown, bool isModifier, uint32_t mods);
     void PostToggle();
 
     HHOOK hook_ = nullptr;
+    HHOOK mouseHook_ = nullptr;
     HWND notifyHwnd_ = nullptr;
     std::atomic<uint32_t> hotkey_{hotkey::kDefault};
     std::atomic<HWND> recordHwnd_{nullptr};

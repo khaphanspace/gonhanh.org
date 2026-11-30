@@ -413,7 +413,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPSTR cmdLine, int nSho
         gonhanh::SetStartup(settings.autoStart, settings.runElevated);
     }
     // Start menu shortcut: created on the first run, repointed if GoNhanh moved
-    if (settings.startMenu) gonhanh::SyncStartMenuShortcut(true);
+    // (full check, also recorded so the first Settings::Save doesn't read the shortcut again)
+    if (settings.startMenu) gonhanh::SyncStartMenuShortcut(true, true);
 
     // Startup work (registry, icons, engine init) is done; give those pages back while idle
     gonhanh::TrimWorkingSet();

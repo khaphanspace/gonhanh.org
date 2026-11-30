@@ -162,14 +162,22 @@ DetectionResult AppCompat::DetectInjectionMethod(const std::wstring& appName) {
         // Chromium-based
         L"chrome.exe", L"msedge.exe", L"brave.exe", L"opera.exe", L"vivaldi.exe", L"chromium.exe",
         L"thorium.exe", L"arc.exe", L"comet.exe",
-        L"browser.exe",  // Cốc Cốc, Yandex
         // Firefox-based
         L"firefox.exe", L"librewolf.exe", L"waterfox.exe", L"floorp.exe", L"zen.exe",
     };
+    bool browser = false;
     for (const wchar_t* app : kBrowsers) {
-        if (lower == app) {
-            return DetectionResult(InjectionMethod::EmptyCharPrefix, 3000, 8000, 3000);
-        }
+        if (lower == app) browser = true;
+    }
+    // Cốc Cốc and Yandex name their exe "browser.exe", a name other apps use too: also check
+    // the install folder (...\CocCoc\Browser\..., ...\Yandex\YandexBrowser\...)
+    if (lower == L"browser.exe") {
+        std::wstring path = cachedAppPath_;
+        for (auto& c : path) c = towlower(c);
+        browser = path.find(L"\\coccoc\\") != std::wstring::npos || path.find(L"\\yandex\\") != std::wstring::npos;
+    }
+    if (browser) {
+        return DetectionResult(InjectionMethod::EmptyCharPrefix, 3000, 8000, 3000);
     }
 
     // Default: one unpaced burst, sent straight from the hook (sub-millisecond)

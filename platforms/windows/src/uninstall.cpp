@@ -2,7 +2,9 @@
 #include "autostart.h"
 #include "cli_path.h"
 #include "start_menu.h"
+#include "update_installer.h"
 #include <windows.h>
+#include <vector>
 
 namespace gonhanh {
 
@@ -32,24 +34,41 @@ bool IsOurReadme(const std::wstring& path) {
     return read >= sizeof(title) - 1 && memcmp(text, title, sizeof(title) - 1) == 0;
 }
 
-// A hidden cmd that waits for this process to be gone, then deletes the known files
-void ScheduleFileDeletion() {
+// A path quoted for `cmd /c`. cmd expands %NAME% even inside quotes, so every % is moved out of
+// the quotes and escaped: "D:\a%TEMP%b" becomes "D:\a"^%"TEMP"^%"b", which cmd reads back as the
+// same path (the text between two % then holds quotes, which no variable name has).
+std::wstring CmdQuote(const std::wstring& s) {
+    std::wstring out = L"\"";
+    for (wchar_t c : s) {
+        if (c == L'%') {
+            out += L"\"^%\"";
+        } else {
+            out += c;
+        }
+    }
+    return out + L"\"";
+}
+
+// A hidden cmd that waits for this process to be gone, then deletes GoNhanh's own files by name
+// (the exe, its README, bin\gonhanh.exe, and the *.old files an update left), never by wildcard
+void ScheduleFileDeletion(const std::vector<std::wstring>& updateLeftovers) {
     const std::wstring exe = ExePath();
     size_t slash = exe.find_last_of(L'\\');
     if (slash == std::wstring::npos) return;
     const std::wstring dir = exe.substr(0, slash);
     const std::wstring bin = dir + L"\\bin";
     const std::wstring readme = dir + L"\\README.txt";
-    auto q = [](const std::wstring& s) { return L"\"" + s + L"\""; };
+    std::vector<std::wstring> files = { exe, exe + L".old", bin + L"\\gonhanh.exe", bin + L"\\gonhanh.exe.old" };
+    if (IsOurReadme(readme)) files.push_back(readme);
+    files.insert(files.end(), updateLeftovers.begin(), updateLeftovers.end());
+
     wchar_t system[MAX_PATH];
     GetSystemDirectoryW(system, MAX_PATH);
-    std::wstring script =
-        L"ping -n 4 127.0.0.1 >nul"                                   // ~3 s: this process exits meanwhile
-        L" & del /f /q " + q(exe) + L" " + q(dir + L"\\*.old") +
-        (IsOurReadme(readme) ? L" " + q(readme) : std::wstring()) +
-        L" " + q(bin + L"\\gonhanh.exe") + L" " + q(bin + L"\\*.old") +
-        L" & rmdir " + q(bin) + L" & rmdir " + q(dir);               // Only if empty
-    std::wstring commandLine = q(std::wstring(system) + L"\\cmd.exe") + L" /d /c \"" + script + L"\"";
+    std::wstring script = CmdQuote(std::wstring(system) + L"\\ping.exe") +
+                          L" -n 4 127.0.0.1 >nul & del /f /q";  // ~3 s: this process exits meanwhile
+    for (const auto& file : files) script += L" " + CmdQuote(file);
+    script += L" 2>nul & rmdir " + CmdQuote(bin) + L" 2>nul & rmdir " + CmdQuote(dir) + L" 2>nul";  // If empty
+    std::wstring commandLine = CmdQuote(std::wstring(system) + L"\\cmd.exe") + L" /d /s /v:off /c \"" + script + L"\"";
     STARTUPINFOW si = { sizeof(si) };
     PROCESS_INFORMATION pi = {};
     // Not from inside the app folder, or rmdir of it would fail
@@ -68,10 +87,13 @@ bool UninstallGoNhanh(bool removeSettings, std::wstring* error) {
         *error = L"Không gỡ được tác vụ khởi động \"GoNhanh autostart\" (cần quyền quản trị). "
                  L"Có thể xóa nó trong Task Scheduler.";
     }
-    if (!IsTestMode()) SetCliOnPath(false);
-    SyncStartMenuShortcut(false);  // In test mode only the "(test)" shortcut
+    // Only this copy's bin, and tell Explorer before this process exits (new terminals then get
+    // the new PATH); other Gõ Nhanh copies on PATH are theirs to keep
+    if (!IsTestMode()) RemoveThisCliFromPath();
+    SyncStartMenuShortcut(false, true);  // In test mode only the "(test)" shortcut
+    std::vector<std::wstring> leftovers = UpdateLeftoverFiles();  // Before the settings key goes
     if (removeSettings) RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\GoNhanh");
-    ScheduleFileDeletion();
+    ScheduleFileDeletion(leftovers);
     return ok;
 }
 

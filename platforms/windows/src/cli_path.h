@@ -22,6 +22,12 @@ CliPathState GetCliPathState();
 // On: put this copy's bin\ in the user's PATH, replacing any other copy's. Off: remove every
 // Gõ Nhanh CLI folder. Notifies running programs so new terminals pick it up.
 // Returns false if the CLI is missing or the registry write failed.
+// A "Gõ Nhanh CLI folder" is a bin\ holding gonhanh.exe next to a GoNhanh.exe; other PATH
+// entries (the app folder itself included) are never touched.
 bool SetCliOnPath(bool on);
+
+// Uninstall: removes only this copy's bin\ (other copies keep theirs) and waits for the
+// notification to go out, since the process exits right after
+bool RemoveThisCliFromPath();
 
 } // namespace gonhanh

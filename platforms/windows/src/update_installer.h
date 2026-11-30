@@ -6,6 +6,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace gonhanh {
 
@@ -66,7 +67,10 @@ private:
     std::thread worker_;
 };
 
-// Deletes the *.old files an update left next to the exe (they were in use until now)
+// The *.old files the last update renamed (they were in use), as recorded by the update.
+// Only these are deleted: never other *.old files that happen to be in the folder.
+std::vector<std::wstring> UpdateLeftoverFiles();
+// Deletes them (those still in use stay listed for the next start)
 void CleanupUpdateLeftovers();
 
 }  // namespace gonhanh
