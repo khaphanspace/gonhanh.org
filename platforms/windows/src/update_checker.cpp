@@ -1,5 +1,6 @@
 #include "update_checker.h"
 #include "resource.h"
+#include "update_installer.h"
 #include <windows.h>
 #include <winhttp.h>
 #include <thread>
@@ -61,6 +62,12 @@ UpdateStatus UpdateChecker::GetStatus() const {
     return status_.load();
 }
 
+bool UpdateChecker::GetAsset(ReleaseAsset* asset) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (hasAsset_) *asset = asset_;
+    return hasAsset_;
+}
+
 std::wstring UpdateChecker::GetLatestVersion() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return latestVersion_;
@@ -86,90 +93,19 @@ std::wstring UpdateChecker::GetStatusText() const {
 }
 
 void UpdateChecker::QueryGitHubReleases() {
-    HINTERNET hSession = nullptr, hConnect = nullptr, hRequest = nullptr;
+    // Latest release (JSON, capped at 1 MB), fetched by a short-lived copy of GoNhanh.exe
     std::string response;
-
-    // Initialize WinHTTP
-    hSession = WinHttpOpen(L"GoNhanh/1.0",
-        WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
-        WINHTTP_NO_PROXY_NAME,
-        WINHTTP_NO_PROXY_BYPASS, 0);
-
-    if (!hSession) {
+    if (!FetchLatestRelease(&response)) {
         status_.store(UpdateStatus::Error);
         return;
     }
-
-    // Connect to GitHub API
-    hConnect = WinHttpConnect(hSession, L"api.github.com",
-        INTERNET_DEFAULT_HTTPS_PORT, 0);
-
-    if (!hConnect) {
-        WinHttpCloseHandle(hSession);
-        status_.store(UpdateStatus::Error);
-        return;
+    ReleaseAsset asset;
+    bool hasAsset = FindWindowsAsset(response, &asset);
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        asset_ = asset;
+        hasAsset_ = hasAsset;
     }
-
-    // Create request
-    hRequest = WinHttpOpenRequest(hConnect, L"GET",
-        L"/repos/khaphanspace/gonhanh.org/releases/latest",
-        nullptr, WINHTTP_NO_REFERER,
-        WINHTTP_DEFAULT_ACCEPT_TYPES,
-        WINHTTP_FLAG_SECURE);
-
-    if (!hRequest) {
-        WinHttpCloseHandle(hConnect);
-        WinHttpCloseHandle(hSession);
-        status_.store(UpdateStatus::Error);
-        return;
-    }
-
-    // Add headers
-    const wchar_t* headers = L"Accept: application/vnd.github+json\r\n"
-                              L"User-Agent: GoNhanh-Windows";
-    WinHttpAddRequestHeaders(hRequest, headers, -1, WINHTTP_ADDREQ_FLAG_ADD);
-
-    // Send request
-    if (!WinHttpSendRequest(hRequest, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
-                            WINHTTP_NO_REQUEST_DATA, 0, 0, 0)) {
-        WinHttpCloseHandle(hRequest);
-        WinHttpCloseHandle(hConnect);
-        WinHttpCloseHandle(hSession);
-        status_.store(UpdateStatus::Error);
-        return;
-    }
-
-    // Wait for response
-    if (!WinHttpReceiveResponse(hRequest, nullptr)) {
-        WinHttpCloseHandle(hRequest);
-        WinHttpCloseHandle(hConnect);
-        WinHttpCloseHandle(hSession);
-        status_.store(UpdateStatus::Error);
-        return;
-    }
-
-    // Read response (cap at 1MB to prevent abuse)
-    const size_t MAX_RESPONSE = 1024 * 1024;
-    DWORD bytesAvailable = 0;
-    do {
-        bytesAvailable = 0;
-        WinHttpQueryDataAvailable(hRequest, &bytesAvailable);
-
-        if (bytesAvailable > 0) {
-            std::vector<char> buffer(bytesAvailable + 1);
-            DWORD bytesRead = 0;
-            if (WinHttpReadData(hRequest, buffer.data(), bytesAvailable, &bytesRead)) {
-                buffer[bytesRead] = 0;
-                response += buffer.data();
-            }
-        }
-        if (response.size() > MAX_RESPONSE) break;
-    } while (bytesAvailable > 0);
-
-    // Cleanup
-    WinHttpCloseHandle(hRequest);
-    WinHttpCloseHandle(hConnect);
-    WinHttpCloseHandle(hSession);
 
     // Parse "tag_name" from JSON response
     // Simple parsing - look for "tag_name": "v1.0.xxx"
