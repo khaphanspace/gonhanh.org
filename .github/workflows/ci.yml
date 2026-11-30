@@ -80,3 +80,46 @@ jobs:
           LD_LIBRARY_PATH="${GITHUB_WORKSPACE}/core/target/release:$LD_LIBRARY_PATH" \
             ./rustbridge_test --gtest_color=yes
 
+  build-windows:
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        # ARM64 is cross-compiled on the x64 runner (MSVC ARM64 tools are preinstalled)
+        arch: [x64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # Version comes from the latest release tag
+          fetch-tags: true
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.arch == 'arm64' && 'aarch64-pc-windows-msvc' || 'x86_64-pc-windows-msvc' }}
+
+      - name: Build Windows app
+        shell: pwsh
+        run: ./scripts/build-windows.ps1 -Package -Arch ${{ matrix.arch }}
+
+      - name: Check binary
+        shell: pwsh
+        run: |
+          $dir = if ("${{ matrix.arch }}" -eq "x64") { "publish" } else { "publish-${{ matrix.arch }}" }
+          $exe = Get-Item "platforms/windows/$dir/GoNhanh.exe"
+          "GoNhanh.exe: {0:N2} MB" -f ($exe.Length / 1MB)
+          if ($exe.Length -gt 5MB) { throw "GoNhanh.exe is larger than 5 MB" }
+          # PE machine type: 0x8664 x64, 0xAA64 ARM64
+          $bytes = [IO.File]::ReadAllBytes($exe.FullName)
+          $machine = [BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes, 0x3C) + 4)
+          $want = if ("${{ matrix.arch }}" -eq "arm64") { 0xAA64 } else { 0x8664 }
+          if ($machine -ne $want) { throw ("GoNhanh.exe is built for machine 0x{0:X4}, expected 0x{1:X4}" -f $machine, $want) }
+
+      # The runner is x64: only the x64 build can run here
+      - name: Test CLI against the app
+        if: matrix.arch == 'x64'
+        shell: pwsh
+        run: ./platforms/windows/tools/cli-test.ps1
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: GoNhanh-windows-${{ matrix.arch }}
+          path: platforms/windows/GoNhanh-*-win-${{ matrix.arch }}.zip
