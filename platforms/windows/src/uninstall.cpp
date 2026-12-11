@@ -46,8 +46,13 @@ void ScheduleFileDeletion(const std::vector<std::wstring>& updateLeftovers) {
 
     wchar_t system[MAX_PATH];
     GetSystemDirectoryW(system, MAX_PATH);
-    std::wstring script = CmdQuote(std::wstring(system) + L"\\ping.exe") +
-                          L" -n 4 127.0.0.1 >nul & del /f /q";  // ~3 s: this process exits meanwhile
+    // The exe can only go once this process has exited, which may take a while (a warning left
+    // open before quitting): retry about once a second for up to 10 minutes, then the rest
+    const std::wstring ping = CmdQuote(std::wstring(system) + L"\\ping.exe");
+    const std::wstring qexe = CmdQuote(exe);
+    std::wstring script = L"for /l %Z in (1,1,600) do @if exist " + qexe + L" (del /f /q " + qexe +
+                          L" 2>nul & if exist " + qexe + L" " + ping + L" -n 2 127.0.0.1 >nul)";
+    script += L" & del /f /q";
     for (const auto& file : files) script += L" " + CmdQuote(file);
     script += L" 2>nul & rmdir " + CmdQuote(bin) + L" 2>nul & rmdir " + CmdQuote(dir) + L" 2>nul";  // If empty
     std::wstring commandLine = CmdQuote(std::wstring(system) + L"\\cmd.exe") + L" /d /s /v:off /c \"" + script + L"\"";

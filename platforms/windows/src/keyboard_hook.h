@@ -112,6 +112,7 @@ private:
     // releasing its modifiers (Ctrl+Shift+click) is not a toggle
     static LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam);
     void TrackModifiers(const KBDLLHOOKSTRUCT& kb, bool keyDown);
+    static uint8_t ModifierBit(DWORD vk);  // kLShift..kRWin, 0 for other keys
     uint32_t CurrentMods() const;  // hotkey::kCtrl | kAlt | kShift | kWin
     void RecordKey(HWND target, DWORD vk, bool keyDown, bool isModifier, uint32_t mods);
     void PostToggle();
@@ -122,6 +123,9 @@ private:
     std::atomic<uint32_t> hotkey_{hotkey::kDefault};
     std::atomic<HWND> recordHwnd_{nullptr};
     uint32_t recordPeak_ = 0;  // Modifiers held together while recording
+    // Modifier keys (bits as in modifiers_) already down when recording began: their key-down
+    // reached the app, so their key-up must too, or Windows keeps them pressed
+    uint8_t recordHeld_ = 0;
     // Modifier-only hotkey: modifiers pressed together since all were up, and whether any
     // other key was pressed meanwhile
     uint32_t tapPeak_ = 0;
