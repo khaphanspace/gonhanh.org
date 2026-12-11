@@ -465,6 +465,14 @@ void UpdateInstaller::Run(ReleaseAsset asset, HWND notify) {
             if (!it->backup.empty()) MoveFileExW(it->backup.c_str(), it->target.c_str(), MOVEFILE_REPLACE_EXISTING);
         }
     };
+    // *.old files an earlier update made and couldn't delete yet: the only ones this may replace
+    const std::vector<std::wstring> ourLeftovers = UpdateLeftoverFiles();
+    auto isOurLeftover = [&](const std::wstring& path) {
+        for (const auto& p : ourLeftovers) {
+            if (_wcsicmp(p.c_str(), path.c_str()) == 0) return true;
+        }
+        return false;
+    };
     bool swapped = !self.empty();
     for (const auto& rel : files) {
         if (!swapped) break;
@@ -473,9 +481,16 @@ void UpdateInstaller::Run(ReleaseAsset asset, HWND notify) {
         CreateDirectoryW(DirOf(target).c_str(), nullptr);
         Swap swap{ target, L"" };
         if (FileExists(target)) {
+            // In a shared folder a README.txt may be someone else's: keep it, skip the package's
+            if (_wcsicmp(rel.c_str(), L"README.txt") == 0 && !IsGoNhanhReadme(target)) continue;
+            // Back up under a name no other file uses: never delete or overwrite a file this
+            // update doesn't own (a user's README.txt.old in Downloads)
             swap.backup = target + L".old";
-            DeleteFileW(swap.backup.c_str());  // From an earlier update
-            if (!MoveFileExW(target.c_str(), swap.backup.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+            if (FileExists(swap.backup) && isOurLeftover(swap.backup)) DeleteFileW(swap.backup.c_str());
+            for (int n = 1; FileExists(swap.backup) && n < 100; ++n) {
+                swap.backup = target + L"." + std::to_wstring(n) + L".old";
+            }
+            if (FileExists(swap.backup) || !MoveFileExW(target.c_str(), swap.backup.c_str(), 0)) {
                 swapped = false;
                 break;
             }
@@ -509,6 +524,22 @@ void UpdateInstaller::Run(ReleaseAsset asset, HWND notify) {
     CloseHandle(pi.hProcess);
     state_.store(State::Done);
     finish(true);
+}
+
+bool IsGoNhanhReadme(const std::wstring& path) {
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    char head[16] = {};
+    DWORD read = 0;
+    ReadFile(file, head, sizeof(head), &read, nullptr);
+    CloseHandle(file);
+    const char title[] = "G\xC3\xB5 Nhanh";  // UTF-8
+    const char* text = head;
+    if (read >= 3 && memcmp(head, "\xEF\xBB\xBF", 3) == 0) {  // BOM, if an editor added one
+        text += 3;
+        read -= 3;
+    }
+    return read >= sizeof(title) - 1 && memcmp(text, title, sizeof(title) - 1) == 0;
 }
 
 std::vector<std::wstring> UpdateLeftoverFiles() {

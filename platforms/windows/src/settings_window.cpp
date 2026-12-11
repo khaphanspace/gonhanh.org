@@ -304,8 +304,10 @@ void SettingsWindow::Hide() {
 void SettingsWindow::DestroyIfHidden() {
     // Destroying (not just hiding) also frees the per-window DWM, theme and text-input state:
     // after closing, the app is back to its idle footprint. Show() recreates the window.
-    // The Shortcuts window is owned by this one and goes with it.
-    if (hwnd_ && !visible_) {
+    // The Shortcuts and per-app windows are owned by this one and go with it, so wait until
+    // both are closed: closing one must not take the other (and its unsaved fields) with it.
+    if (visible_ || ShortcutsDialog::Instance().IsVisible() || PerAppDialog::Instance().IsVisible()) return;
+    if (hwnd_) {
         DestroyWindow(hwnd_);
     }
     ReleaseRenderResources();

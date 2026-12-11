@@ -67,6 +67,10 @@ private:
     std::thread worker_;
 };
 
+// The README.txt at `path` is GoNhanh's (starts with its title "Gõ Nhanh"): in a shared folder
+// a README.txt of something else must be left alone
+bool IsGoNhanhReadme(const std::wstring& path);
+
 // The *.old files the last update renamed (they were in use), as recorded by the update.
 // Only these are deleted: never other *.old files that happen to be in the folder.
 std::vector<std::wstring> UpdateLeftoverFiles();

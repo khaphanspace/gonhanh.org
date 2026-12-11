@@ -6,6 +6,8 @@
 #include <taskschd.h>
 #include <wrl/client.h>
 
+#include <chrono>
+#include <condition_variable>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -290,6 +292,17 @@ void Apply(bool autoStart, bool elevated) {
     SetRunEntry(autoStart && !task, exe);
 }
 
+// The SetStartup worker's state, shared with RemoveStartup
+struct StartupWorker {
+    std::mutex lock;
+    std::condition_variable idle;
+    int requested = -1;  // -1 before the first call, else autoStart | elevated << 1
+    int applied = -1;
+    bool working = false;
+    bool removed = false;  // Uninstalling: no more task or Run entry writes
+};
+StartupWorker g_worker;
+
 }  // namespace
 
 // Task Scheduler calls can take seconds (3 s seen deleting a task). The caller is the UI thread,
@@ -299,39 +312,43 @@ void SetStartup(bool autoStart, bool elevated) {
     // Test mode (tools/*-test.ps1) runs a throwaway GoNhanh, possibly with other settings: it
     // must not rewrite the user's startup task or Run entry
     if (IsTestMode()) return;
-    static std::mutex lock;
-    static int requested = -1;  // -1 before the first call, else autoStart | elevated << 1
-    static int applied = -1;
-    static bool working = false;
     const int state = (autoStart ? 1 : 0) | (elevated ? 2 : 0);
     {
-        std::lock_guard<std::mutex> guard(lock);
-        if (requested == state) return;
-        requested = state;
-        if (working) return;  // the running worker picks up the new state
-        working = true;
+        std::lock_guard<std::mutex> guard(g_worker.lock);
+        if (g_worker.removed || g_worker.requested == state) return;
+        g_worker.requested = state;
+        if (g_worker.working) return;  // the running worker picks up the new state
+        g_worker.working = true;
     }
     std::thread([] {
         for (;;) {
             int want;
             {
-                std::lock_guard<std::mutex> guard(lock);
-                want = requested;
-                if (want == applied) {
-                    working = false;
+                std::lock_guard<std::mutex> guard(g_worker.lock);
+                want = g_worker.requested;
+                if (want == g_worker.applied || g_worker.removed) {
+                    g_worker.working = false;
                     break;
                 }
             }
             Apply((want & 1) != 0, (want & 2) != 0);
-            std::lock_guard<std::mutex> guard(lock);
-            applied = want;
+            std::lock_guard<std::mutex> guard(g_worker.lock);
+            g_worker.applied = want;
         }
+        g_worker.idle.notify_all();
         // At startup this runs after main's trim: give back what Task Scheduler's COM used
         TrimWorkingSet();
     }).detach();
 }
 
 bool RemoveStartup() {
+    // A worker still applying the startup state (uninstall right after launch) would write the
+    // task or Run entry back after they are removed: stop further writes and let it finish first
+    {
+        std::unique_lock<std::mutex> guard(g_worker.lock);
+        g_worker.removed = true;
+        g_worker.idle.wait_for(guard, std::chrono::seconds(15), [] { return !g_worker.working; });
+    }
     std::wstring exe = ExePath();
     SetRunEntry(false, exe);
     std::wstring sid, account;
