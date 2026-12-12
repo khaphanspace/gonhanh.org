@@ -1,26 +1,20 @@
 //! Vietnamese Spell Checking Module
 //!
-//! Uses HashSet-based word lookup for efficient Vietnamese word validation.
-//! Memory-efficient: ~0.5MB vs ~5.5MB with full Hunspell implementation.
+//! Looks words up in sorted lists baked into the binary at build time
+//! (`build.rs`): nothing is built at run time, so a fresh instance — one
+//! sandboxed run per key — answers its first lookup as fast as its last.
 
-use std::collections::HashSet;
-use std::sync::LazyLock;
-
-// Embed dictionary files into binary
-const DIC_VI: &str = include_str!("dictionaries/vi.dic");
-const DIC_KEEP: &str = include_str!("dictionaries/keep.dic");
-
-/// Parse .dic file into HashSet (skip first line which is word count)
-fn parse_dic_to_hashset(dic_content: &'static str) -> HashSet<&'static str> {
-    dic_content.lines().skip(1).collect()
+mod baked {
+    include!(concat!(env!("OUT_DIR"), "/dicts.rs"));
 }
 
-/// Lazy-loaded Vietnamese dictionary - ~0.5MB memory
-static DICT_VI: LazyLock<HashSet<&'static str>> = LazyLock::new(|| parse_dic_to_hashset(DIC_VI));
+/// Whether `word` is in a sorted word list baked at build time (`build.rs`).
+pub(crate) fn listed(list: &[&str], word: &str) -> bool {
+    list.binary_search(&word).is_ok()
+}
 
-/// Lazy-loaded keep list - words that should not be auto-restored
-static DICT_KEEP: LazyLock<HashSet<&'static str>> =
-    LazyLock::new(|| parse_dic_to_hashset(DIC_KEEP));
+pub(crate) use baked::EN as ENGLISH;
+use baked::{KEEP, VI};
 
 /// Check if word starts with foreign consonant (z, w, j, f)
 fn starts_with_foreign_consonant(word: &str) -> bool {
@@ -46,7 +40,7 @@ pub fn is_vietnamese(word: &str, allow_foreign: bool) -> bool {
 
     // Case-insensitive lookup (dictionary stores lowercase)
     let word_lower = word.to_lowercase();
-    DICT_VI.contains(word_lower.as_str())
+    listed(&VI, &word_lower)
 }
 
 /// Check if a word is in the keep list (should not be auto-restored)
@@ -55,7 +49,7 @@ pub fn should_keep(word: &str) -> bool {
         return false;
     }
     let word_lower = word.to_lowercase();
-    DICT_KEEP.contains(word_lower.as_str())
+    listed(&KEEP, &word_lower)
 }
 
 #[cfg(test)]
