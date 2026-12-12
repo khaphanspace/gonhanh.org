@@ -13,7 +13,8 @@ enum class InjectionMethod : uint8_t {
     // Browsers (as on macOS): an address bar's inline autocomplete keeps the suggestion selected
     // after the caret, so the first Backspace only removes the suggestion and a letter is left
     // over ("Tungf" → "Tuùng"). Typing U+202F first replaces the suggestion; one more Backspace
-    // then removes it along with the replaced letters.
+    // then removes it along with the replaced letters. Chromium browsers use it outside web
+    // pages only (a full maxlength field would reject the char); Firefox everywhere.
     EmptyCharPrefix = 3
 };
 

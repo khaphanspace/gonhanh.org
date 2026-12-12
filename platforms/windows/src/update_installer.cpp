@@ -542,6 +542,52 @@ bool IsGoNhanhReadme(const std::wstring& path) {
     return read >= sizeof(title) - 1 && memcmp(text, title, sizeof(title) - 1) == 0;
 }
 
+namespace {
+
+// HKCU is writable by every program the user runs, including ones without administrator rights,
+// while GoNhanh may run elevated: a listed path is acted on only if it is the backup an update
+// makes of a packaged file, in this app's folder. That is <app>\<exe name>.old, <app>\README.txt.old
+// or <app>\bin\gonhanh.exe.old, with an optional number before ".old" (README.txt.2.old).
+bool IsUpdateBackupPath(const std::wstring& path) {
+    wchar_t full[MAX_PATH];
+    DWORD n = GetFullPathNameW(path.c_str(), MAX_PATH, full, nullptr);  // Resolves "..", "."
+    if (n == 0 || n >= MAX_PATH) return false;
+    const std::wstring file(full, n);
+    const std::wstring dir = DirOf(file);
+    const std::wstring name = file.substr(dir.size() + 1);
+    const std::wstring exe = ExePath();
+    const std::wstring appDir = DirOf(exe);
+    if (appDir.empty() || dir.empty()) return false;
+
+    std::vector<std::wstring> bases;
+    if (_wcsicmp(dir.c_str(), appDir.c_str()) == 0) {
+        bases = { exe.substr(appDir.size() + 1), L"README.txt" };
+    } else if (_wcsicmp(dir.c_str(), (appDir + L"\\bin").c_str()) == 0) {
+        bases = { L"gonhanh.exe" };
+    } else {
+        return false;
+    }
+    const std::wstring suffix = L".old";
+    if (name.size() <= suffix.size() || _wcsicmp(name.c_str() + name.size() - suffix.size(), suffix.c_str()) != 0) {
+        return false;
+    }
+    const std::wstring stem = name.substr(0, name.size() - suffix.size());  // README.txt or README.txt.2
+    for (const auto& base : bases) {
+        if (_wcsicmp(stem.c_str(), base.c_str()) == 0) return true;
+        if (stem.size() > base.size() + 1 && _wcsnicmp(stem.c_str(), base.c_str(), base.size()) == 0 &&
+            stem[base.size()] == L'.') {
+            std::wstring number = stem.substr(base.size() + 1);
+            if (number.size() <= 3 &&
+                std::all_of(number.begin(), number.end(), [](wchar_t c) { return c >= L'0' && c <= L'9'; })) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+}  // namespace
+
 std::vector<std::wstring> UpdateLeftoverFiles() {
     std::vector<std::wstring> paths;
     DWORD bytes = 0;
@@ -555,7 +601,9 @@ std::vector<std::wstring> UpdateLeftoverFiles() {
                      &bytes) != ERROR_SUCCESS) {
         return paths;
     }
-    for (const wchar_t* p = buf.c_str(); *p; p += wcslen(p) + 1) paths.emplace_back(p);
+    for (const wchar_t* p = buf.c_str(); *p; p += wcslen(p) + 1) {
+        if (IsUpdateBackupPath(p)) paths.emplace_back(p);  // Anything else is ignored, never deleted
+    }
     return paths;
 }
 

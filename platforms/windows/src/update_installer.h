@@ -71,7 +71,9 @@ private:
 // a README.txt of something else must be left alone
 bool IsGoNhanhReadme(const std::wstring& path);
 
-// The *.old files the last update renamed (they were in use), as recorded by the update.
+// The *.old files the last update renamed (they were in use), as recorded by the update. Entries
+// that are not an update backup of a packaged file in this app's folder are dropped (the list is
+// in HKCU, which non-elevated programs can write, and GoNhanh may run elevated).
 // Only these are deleted: never other *.old files that happen to be in the folder.
 std::vector<std::wstring> UpdateLeftoverFiles();
 // Deletes them (those still in use stay listed for the next start)

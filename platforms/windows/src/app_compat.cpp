@@ -119,6 +119,16 @@ void AppCompat::ClearDetectionCache() {
     cachedDetection_ = DetectionResult();
 }
 
+// The window class of the window with keyboard focus in the foreground app
+static bool FocusedWindowClassIs(const wchar_t* className) {
+    HWND foreground = GetForegroundWindow();
+    DWORD thread = foreground ? GetWindowThreadProcessId(foreground, nullptr) : 0;
+    GUITHREADINFO info = { sizeof(info) };
+    if (!thread || !GetGUIThreadInfo(thread, &info) || !info.hwndFocus) return false;
+    wchar_t name[64] = {};
+    return GetClassNameW(info.hwndFocus, name, ARRAYSIZE(name)) > 0 && wcscmp(name, className) == 0;
+}
+
 DetectionResult AppCompat::DetectInjectionMethod(const std::wstring& appName) {
     // Convert to lowercase for case-insensitive comparison
     std::wstring lower = appName;
@@ -155,28 +165,38 @@ DetectionResult AppCompat::DetectInjectionMethod(const std::wstring& appName) {
         return DetectionResult(InjectionMethod::Slow, 3000, 8000, 3000);
     }
 
-    // Browsers: an empty char first breaks the address bar's autocomplete suggestion, in every
-    // field of the browser (harmless in page fields), with medium pacing for web apps that
-    // intercept input - the same as macOS (3000/8000/3000 µs)
-    static const wchar_t* const kBrowsers[] = {
-        // Chromium-based
+    // Browsers: medium pacing for web apps that intercept input, as on macOS (3000/8000/3000 µs).
+    // The address bar also gets an empty char first, which replaces its selected autocomplete
+    // suggestion; one more Backspace then removes it.
+    static const wchar_t* const kChromium[] = {
         L"chrome.exe", L"msedge.exe", L"brave.exe", L"opera.exe", L"vivaldi.exe", L"chromium.exe",
         L"thorium.exe", L"arc.exe", L"comet.exe",
-        // Firefox-based
+    };
+    static const wchar_t* const kFirefox[] = {
         L"firefox.exe", L"librewolf.exe", L"waterfox.exe", L"floorp.exe", L"zen.exe",
     };
-    bool browser = false;
-    for (const wchar_t* app : kBrowsers) {
-        if (lower == app) browser = true;
+    bool chromium = false, firefox = false;
+    for (const wchar_t* app : kChromium) {
+        if (lower == app) chromium = true;
+    }
+    for (const wchar_t* app : kFirefox) {
+        if (lower == app) firefox = true;
     }
     // Cốc Cốc and Yandex name their exe "browser.exe", a name other apps use too: also check
     // the install folder (...\CocCoc\Browser\..., ...\Yandex\YandexBrowser\...)
     if (lower == L"browser.exe") {
         std::wstring path = cachedAppPath_;
         for (auto& c : path) c = towlower(c);
-        browser = path.find(L"\\coccoc\\") != std::wstring::npos || path.find(L"\\yandex\\") != std::wstring::npos;
+        chromium = path.find(L"\\coccoc\\") != std::wstring::npos || path.find(L"\\yandex\\") != std::wstring::npos;
     }
-    if (browser) {
+    if (chromium && FocusedWindowClassIs(L"Chrome_RenderWidgetHostHWND")) {
+        // A web page (its own child window; the address bar and the rest of the browser's UI
+        // live in the top-level one). No empty char here: a field that rejects it (maxlength
+        // reached) would let the extra Backspace delete a real letter ("x á" -> "xá").
+        return DetectionResult(InjectionMethod::Slow, 3000, 8000, 3000);
+    }
+    if (chromium || firefox) {
+        // Firefox draws its UI and pages in the same window, so all of it gets the empty char
         return DetectionResult(InjectionMethod::EmptyCharPrefix, 3000, 8000, 3000);
     }
 
