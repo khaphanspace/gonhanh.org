@@ -1,5 +1,6 @@
 #include "app_compat.h"
 #include <psapi.h>
+#include <oleacc.h>
 
 namespace gonhanh {
 
@@ -129,6 +130,66 @@ static bool FocusedWindowClassIs(const wchar_t* className) {
     return GetClassNameW(info.hwndFocus, name, ARRAYSIZE(name)) > 0 && wcscmp(name, className) == 0;
 }
 
+// Firefox exposes its window UI under an "application" root and every web page (and frame) as a
+// "document" (MSAA roles), so the focused element's ancestors tell an address bar from a page field
+bool AppCompat::FocusInWebPage() {
+    HWND foreground = GetForegroundWindow();
+    DWORD thread = foreground ? GetWindowThreadProcessId(foreground, nullptr) : 0;
+    GUITHREADINFO info = { sizeof(info) };
+    if (!thread || !GetGUIThreadInfo(thread, &info) || !info.hwndFocus) return true;
+
+    IAccessible* acc = nullptr;
+    if (FAILED(AccessibleObjectFromWindow(info.hwndFocus, OBJID_CLIENT, IID_IAccessible,
+                                          reinterpret_cast<void**>(&acc))) || !acc) {
+        return true;
+    }
+    // Down to the focused element (each level may report a descendant that has the focus)
+    for (int depth = 0; depth < 16; ++depth) {
+        VARIANT focus;
+        VariantInit(&focus);
+        if (FAILED(acc->get_accFocus(&focus)) || focus.vt != VT_DISPATCH || !focus.pdispVal) {
+            VariantClear(&focus);  // Itself, a simple child (same ancestors) or none
+            break;
+        }
+        IAccessible* child = nullptr;
+        HRESULT hr = focus.pdispVal->QueryInterface(IID_IAccessible, reinterpret_cast<void**>(&child));
+        VariantClear(&focus);
+        if (FAILED(hr) || !child) break;
+        acc->Release();
+        acc = child;
+    }
+    // Up to the root: a document on the way means a page
+    bool page = true;  // Unknown (the walk failed or went on too long) counts as a page
+    for (int depth = 0; depth < 64; ++depth) {
+        VARIANT self;
+        self.vt = VT_I4;
+        self.lVal = CHILDID_SELF;
+        VARIANT role;
+        VariantInit(&role);
+        const bool known = SUCCEEDED(acc->get_accRole(self, &role)) && role.vt == VT_I4;
+        const LONG r = known ? role.lVal : 0;
+        VariantClear(&role);
+        if (r == ROLE_SYSTEM_DOCUMENT) break;
+        if (r == ROLE_SYSTEM_APPLICATION) {  // The browser window's root
+            page = false;
+            break;
+        }
+        IDispatch* parent = nullptr;
+        if (acc->get_accParent(&parent) != S_OK || !parent) {
+            page = false;  // Reached the top with no document on the way
+            break;
+        }
+        IAccessible* next = nullptr;
+        parent->QueryInterface(IID_IAccessible, reinterpret_cast<void**>(&next));
+        parent->Release();
+        if (!next) break;
+        acc->Release();
+        acc = next;
+    }
+    acc->Release();
+    return page;
+}
+
 DetectionResult AppCompat::DetectInjectionMethod(const std::wstring& appName) {
     // Convert to lowercase for case-insensitive comparison
     std::wstring lower = appName;
@@ -196,8 +257,10 @@ DetectionResult AppCompat::DetectInjectionMethod(const std::wstring& appName) {
         return DetectionResult(InjectionMethod::Slow, 3000, 8000, 3000);
     }
     if (chromium || firefox) {
-        // Firefox draws its UI and pages in the same window, so all of it gets the empty char
-        return DetectionResult(InjectionMethod::EmptyCharPrefix, 3000, 8000, 3000);
+        DetectionResult result(InjectionMethod::EmptyCharPrefix, 3000, 8000, 3000);
+        // Firefox draws its UI and pages in the same window: the sender asks which one has focus
+        result.prefixOutsidePageOnly = firefox;
+        return result;
     }
 
     // Default: one unpaced burst, sent straight from the hook (sub-millisecond)

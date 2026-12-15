@@ -78,6 +78,13 @@ void ShortcutsDialog::Show(HWND owner) {
     if (!hwnd_) Create(owner);
     if (!hwnd_) return;
 
+    // Already open: just bring it forward. Its fields may hold an unsaved addition or edit.
+    if (visible_ && IsWindowVisible(hwnd_)) {
+        if (IsIconic(hwnd_)) ShowWindow(hwnd_, SW_RESTORE);
+        SetForegroundWindow(hwnd_);
+        return;
+    }
+
     // Center over the owner (Settings window) or the current monitor
     RECT wr;
     GetWindowRect(hwnd_, &wr);

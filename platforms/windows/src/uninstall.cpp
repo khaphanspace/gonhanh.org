@@ -31,6 +31,10 @@ std::wstring CmdQuote(const std::wstring& s) {
     return out + L"\"";
 }
 
+// Set by UninstallGoNhanh; the files go in FinishUninstall, as this process leaves
+std::vector<std::wstring> g_leftovers;
+bool g_deleteFiles = false;
+
 // A hidden cmd that waits for this process to be gone, then deletes GoNhanh's own files by name
 // (the exe, its README, bin\gonhanh.exe, and the *.old files an update left), never by wildcard
 void ScheduleFileDeletion(const std::vector<std::wstring>& updateLeftovers) {
@@ -46,8 +50,8 @@ void ScheduleFileDeletion(const std::vector<std::wstring>& updateLeftovers) {
 
     wchar_t system[MAX_PATH];
     GetSystemDirectoryW(system, MAX_PATH);
-    // The exe can only go once this process has exited, which may take a while (a warning left
-    // open before quitting): retry about once a second for up to 10 minutes, then the rest
+    // The exe can only go once this process has exited, moments after this: retry about once a
+    // second for up to 10 minutes (a slow shutdown), then the rest
     const std::wstring ping = CmdQuote(std::wstring(system) + L"\\ping.exe");
     const std::wstring qexe = CmdQuote(exe);
     std::wstring script = L"for /l %Z in (1,1,600) do @if exist " + qexe + L" (del /f /q " + qexe +
@@ -78,10 +82,16 @@ bool UninstallGoNhanh(bool removeSettings, std::wstring* error) {
     // the new PATH); other Gõ Nhanh copies on PATH are theirs to keep
     if (!IsTestMode()) RemoveThisCliFromPath();
     SyncStartMenuShortcut(false, true);  // In test mode only the "(test)" shortcut
-    std::vector<std::wstring> leftovers = UpdateLeftoverFiles();  // Before the settings key goes
+    g_leftovers = UpdateLeftoverFiles();  // Before the settings key goes
+    g_deleteFiles = true;
     if (removeSettings) RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\GoNhanh");
-    ScheduleFileDeletion(leftovers);
     return ok;
+}
+
+void FinishUninstall() {
+    if (!g_deleteFiles) return;
+    g_deleteFiles = false;
+    ScheduleFileDeletion(g_leftovers);
 }
 
 }  // namespace gonhanh

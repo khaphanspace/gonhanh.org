@@ -57,6 +57,7 @@ private:
         std::vector<uint32_t> chars;
         InjectionMethod method = InjectionMethod::Fast;
         InjectionTiming timing;
+        bool prefixOutsidePageOnly = false;  // DetectionResult's
         uint32_t generation = 0;  // Dropped when it no longer matches generation_
         // Key replay
         KBDLLHOOKSTRUCT key = {};

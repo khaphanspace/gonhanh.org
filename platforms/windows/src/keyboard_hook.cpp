@@ -159,6 +159,7 @@ void TextInjector::Inject(int backspaceCount, const uint32_t* chars, uint8_t cha
     job.chars.assign(chars, chars + charCount);
     job.method = detection.method;
     job.timing = detection.timing;
+    job.prefixOutsidePageOnly = detection.prefixOutsidePageOnly;
     job.generation = generation_.load(std::memory_order_acquire);
     Enqueue(std::move(job));
 }
@@ -191,6 +192,8 @@ void TextInjector::Enqueue(Job job) {
 }
 
 void TextInjector::WorkerLoop() {
+    // For AppCompat::FocusInWebPage (MSAA calls into the browser); lives as long as the thread
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     for (;;) {
         Job job;
         {
@@ -237,7 +240,8 @@ void TextInjector::Run(const Job& job) {
 
     const InjectionTiming& t = job.timing;
     int backspaces = job.backspaces;
-    if (backspaces > 0 && job.method == InjectionMethod::EmptyCharPrefix) {
+    if (backspaces > 0 && job.method == InjectionMethod::EmptyCharPrefix &&
+        (!job.prefixOutsidePageOnly || !AppCompat::FocusInWebPage())) {
         // Replaces a selected autocomplete suggestion (address bars); one more Backspace removes it
         const uint32_t emptyChar = 0x202F;
         AppendText(inputs, &emptyChar, 1);
@@ -508,7 +512,16 @@ LRESULT CALLBACK KeyboardHook::LowLevelKeyboardProc(int nCode, WPARAM wParam, LP
     if (kb->flags & LLKHF_INJECTED) {
         const bool ours = kb->dwExtraInfo == kSelfInjectTag;
         if (ours || !g_acceptForeignInjected) {
-            if (!ours) g_instance->TrackModifiers(*kb, keyDown);  // Ours were tracked when typed
+            if (!ours) {
+                g_instance->TrackModifiers(*kb, keyDown);  // Ours were tracked when typed
+                // Paced output still being sent: the modifier must wait behind it like a
+                // physical one, or the remaining Backspaces go out as Ctrl+Backspace (whole words)
+                TextInjector& injector = TextInjector::Instance();
+                if (hotkey::IsModifierVk(kb->vkCode) && injector.Busy()) {
+                    injector.ReplayKey(*kb, !keyDown);
+                    return 1;
+                }
+            }
             return CallNextHookEx(NULL, nCode, wParam, lParam);
         }
     }

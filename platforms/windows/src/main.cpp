@@ -235,7 +235,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPSTR cmdLine, int nSho
     }
     // `gonhanh uninstall` while GoNhanh isn't running: do it without starting the app
     if (gonhanh::HasArg(args, L"--uninstall")) {
-        return gonhanh::UninstallGoNhanh(false, nullptr) ? 0 : 3;
+        const int code = gonhanh::UninstallGoNhanh(false, nullptr) ? 0 : 3;
+        gonhanh::FinishUninstall();
+        return code;
     }
     // Files an update renamed to *.old while they were in use
     gonhanh::CleanupUpdateLeftovers();
@@ -442,6 +444,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPSTR cmdLine, int nSho
     ime_clear_all();
 
     gonhanh::LogInfo(L"GoNhanh shut down successfully");
+    gonhanh::FinishUninstall();  // After Gỡ cài đặt or `gonhanh uninstall`: delete the files now
 
     return 0;
 }

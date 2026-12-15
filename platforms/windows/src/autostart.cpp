@@ -349,12 +349,13 @@ bool RemoveStartup() {
         g_worker.removed = true;
         g_worker.idle.wait_for(guard, std::chrono::seconds(15), [] { return !g_worker.working; });
     }
+    // Test mode never touches the user's startup state (the Run value is shared with the real
+    // copy, and test mode never writes one): report success as if there was none
+    if (IsTestMode()) return true;
     std::wstring exe = ExePath();
     SetRunEntry(false, exe);
     std::wstring sid, account;
     if (!CurrentUser(&sid, &account)) return false;
-    // Test mode never touches the user's task: report success as if there was none
-    if (IsTestMode()) return true;
     const std::wstring name = TaskName(sid);
     return WithTaskScheduler([&](ITaskService*, ITaskFolder* root) {
         HRESULT hr = root->DeleteTask(Bstr(name), 0);
