@@ -527,6 +527,7 @@ LRESULT CALLBACK PerAppDialog::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
         case WM_ACTIVATE:
             // Apps may have been remembered or switched meanwhile (hotkey, tray, CLI)
             if (LOWORD(wParam) != WA_INACTIVE) {
+                OwnWindowActivated();  // Text still being sent to the previous app stops here
                 d->Reload();
                 InvalidateRect(hwnd, nullptr, FALSE);
             }

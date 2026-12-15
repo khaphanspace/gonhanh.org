@@ -1,4 +1,5 @@
 #include "ime_state.h"
+#include "app_compat.h"
 #include "keyboard_hook.h"
 #include "per_app.h"
 #include "rust_bridge.h"
@@ -8,6 +9,12 @@
 #include "utils.h"
 
 namespace gonhanh {
+
+void OwnWindowActivated() {
+    TextInjector::Instance().CancelPendingText();
+    ime_clear_all();
+    AppCompat::Instance().ClearDetectionCache();
+}
 
 void SyncEnabledState() {
     bool enabled = Settings::Instance().enabled;

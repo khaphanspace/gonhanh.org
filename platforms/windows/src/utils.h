@@ -1,8 +1,16 @@
 #pragma once
 #include <windows.h>
 #include <string>
+#include <vector>
 
 namespace gonhanh {
+
+// The arguments after the program path, split like argv. Switches are matched against whole
+// arguments, never searched for in the command line: the path itself may contain "--uninstall".
+std::vector<std::wstring> CommandLineArgs(const wchar_t* commandLine);
+bool HasArg(const std::vector<std::wstring>& args, const wchar_t* name);
+// The value of "--name=value" (pass "--name="), or nullptr if no argument starts with it
+const wchar_t* ArgValue(const std::vector<std::wstring>& args, const wchar_t* prefix);
 
 // Sound utilities
 void PlayToggleSound();

@@ -208,8 +208,12 @@ static void ReplaceRunningInstance(DWORD pid) {
 }
 
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPSTR cmdLine, int nShow) {
+    const wchar_t* commandLine = GetCommandLineW();
+    // Whole arguments only: the exe's own path may contain text like "--uninstall"
+    const std::vector<std::wstring> args = gonhanh::CommandLineArgs(commandLine);
+
     // The update check's helper copy (FetchLatestRelease): fetch, print, exit. Nothing else.
-    if (wcsstr(GetCommandLineW(), L"--fetch-release")) {
+    if (gonhanh::HasArg(args, L"--fetch-release")) {
         return gonhanh::RunFetchRelease();
     }
 #ifdef GONHANH_DEBUG_CONSOLE
@@ -219,20 +223,18 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPSTR cmdLine, int nSho
     console.Log(L"[STARTUP] GoNhanh starting...");
 #endif
 
-    const wchar_t* commandLine = GetCommandLineW();
-
     // Switching to administrator rights (Settings → "Chạy với quyền quản trị"): this elevated
     // copy was started with --elevate=<pid> of the running normal instance. Close that one, then
     // carry on as the only instance.
-    if (const wchar_t* arg = wcsstr(commandLine, L"--elevate=")) {
-        ReplaceRunningInstance(wcstoul(arg + 10, nullptr, 10));
+    if (const wchar_t* pid = gonhanh::ArgValue(args, L"--elevate=")) {
+        ReplaceRunningInstance(wcstoul(pid, nullptr, 10));
     }
     // Same after an update: the new version (this process) closes the one that installed it
-    if (const wchar_t* arg = wcsstr(commandLine, L"--replace=")) {
-        ReplaceRunningInstance(wcstoul(arg + 10, nullptr, 10));
+    if (const wchar_t* pid = gonhanh::ArgValue(args, L"--replace=")) {
+        ReplaceRunningInstance(wcstoul(pid, nullptr, 10));
     }
     // `gonhanh uninstall` while GoNhanh isn't running: do it without starting the app
-    if (wcsstr(commandLine, L"--uninstall")) {
+    if (gonhanh::HasArg(args, L"--uninstall")) {
         return gonhanh::UninstallGoNhanh(false, nullptr) ? 0 : 3;
     }
     // Files an update renamed to *.old while they were in use

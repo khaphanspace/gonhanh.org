@@ -18,4 +18,9 @@ void SetInputMethod(int method);
 // Used at startup and after per-app mode switches state on app change.
 void SyncEnabledState();
 
+// One of GoNhanh's own windows (Settings, Bảng gõ tắt, Ứng dụng đã nhớ) became active. The
+// foreground/focus WinEvent hooks skip our own process, so do what an app switch does: drop text
+// still being sent to the previous app (it would land in our fields) and the half-typed word.
+void OwnWindowActivated();
+
 } // namespace gonhanh

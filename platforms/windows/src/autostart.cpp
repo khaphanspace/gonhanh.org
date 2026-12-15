@@ -378,7 +378,7 @@ bool IsTestMode() {
 }
 
 bool IsStartedByTask(const wchar_t* commandLine) {
-    return commandLine && wcsstr(commandLine, kFromTaskArg) != nullptr;
+    return HasArg(CommandLineArgs(commandLine), kFromTaskArg);  // A whole argument, not part of the path
 }
 
 bool RunElevatedTask() {

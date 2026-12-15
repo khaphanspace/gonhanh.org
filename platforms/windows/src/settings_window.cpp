@@ -1559,6 +1559,7 @@ LRESULT CALLBACK SettingsWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPA
             // Never keep swallowing keys once the user is elsewhere
             if (LOWORD(wParam) == WA_INACTIVE) w->StopHotkeyRecording();
             if (LOWORD(wParam) != WA_INACTIVE) {
+                OwnWindowActivated();  // Text still being sent to the previous app stops here
                 // Settings may have changed elsewhere (Ctrl+Space, tray menu, shortcuts dialog, PATH)
                 ReadCliPathState();
                 w->SyncToggleAnim(true);

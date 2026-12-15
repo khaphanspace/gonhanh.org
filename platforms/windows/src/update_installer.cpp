@@ -1,6 +1,8 @@
 #include "update_installer.h"
+#include "autostart.h"  // IsTestMode, IsProcessElevated
 #include "resource.h"
 #include <bcrypt.h>
+#include <sddl.h>
 #include <winhttp.h>
 #include <algorithm>
 #include <vector>
@@ -10,11 +12,6 @@ namespace gonhanh {
 namespace {
 
 constexpr size_t kMaxPackage = 64 * 1024 * 1024;  // The zip is ~1 MB; anything near this is wrong
-
-bool IsTestMode() {
-    wchar_t value[4] = {};
-    return GetEnvironmentVariableW(L"GONHANH_TEST_INPUT", value, 4) > 0 && value[0] == L'1';
-}
 
 std::wstring ExePath() {
     wchar_t path[MAX_PATH];
@@ -68,7 +65,15 @@ std::string Sha256Hex(const std::string& data) {
     return hex;
 }
 
+// Deletes a folder we created. Never follows a junction or symbolic link (only the link itself
+// goes): run elevated, following one planted by another program would delete what it points to.
 void DeleteTree(const std::wstring& dir) {
+    DWORD attr = GetFileAttributesW(dir.c_str());
+    if (attr == INVALID_FILE_ATTRIBUTES) return;
+    if (attr & FILE_ATTRIBUTE_REPARSE_POINT) {
+        RemoveDirectoryW(dir.c_str());
+        return;
+    }
     WIN32_FIND_DATAW fd;
     HANDLE find = FindFirstFileW((dir + L"\\*").c_str(), &fd);
     if (find != INVALID_HANDLE_VALUE) {
@@ -76,7 +81,13 @@ void DeleteTree(const std::wstring& dir) {
             std::wstring name = fd.cFileName;
             if (name == L"." || name == L"..") continue;
             std::wstring path = dir + L"\\" + name;
-            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            if (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
+                if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+                    RemoveDirectoryW(path.c_str());
+                } else {
+                    DeleteFileW(path.c_str());
+                }
+            } else if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
                 DeleteTree(path);
             } else {
                 SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_NORMAL);
@@ -123,6 +134,39 @@ void WriteLeftovers(const std::vector<std::wstring>& paths) {
     multi += L'\0';
     RegSetKeyValueW(HKEY_CURRENT_USER, kSettingsKey, kLeftoversValue, REG_MULTI_SZ, multi.data(),
                     static_cast<DWORD>(multi.size() * sizeof(wchar_t)));
+}
+
+// A new, empty folder in %TEMP% for unpacking, "" on failure. Its name is random and it must not
+// exist yet: a predictable path could be pre-created by another program (as a junction to a
+// system folder, or with files to swap in). When GoNhanh runs elevated, only Administrators and
+// SYSTEM may touch it, so a program without those rights can't replace the files being installed.
+std::wstring CreateWorkspace() {
+    wchar_t temp[MAX_PATH];
+    DWORD n = GetTempPathW(MAX_PATH, temp);
+    if (n == 0 || n >= MAX_PATH) return {};
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    SECURITY_ATTRIBUTES sa = { sizeof(sa), nullptr, FALSE };
+    if (IsProcessElevated() &&
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)", SDDL_REVISION_1,
+                                                             &sd, nullptr)) {
+        sa.lpSecurityDescriptor = sd;
+    }
+    std::wstring result;
+    for (int attempt = 0; attempt < 5 && result.empty(); ++attempt) {
+        unsigned char random[8] = {};
+        if (!BCRYPT_SUCCESS(BCryptGenRandom(nullptr, random, sizeof(random), BCRYPT_USE_SYSTEM_PREFERRED_RNG))) break;
+        static const wchar_t* digits = L"0123456789abcdef";
+        std::wstring name = L"GoNhanh-update-";
+        for (unsigned char b : random) {
+            name += digits[b >> 4];
+            name += digits[b & 15];
+        }
+        std::wstring path = std::wstring(temp) + name;
+        // Fails if anything (folder, junction) already has the name: then try another
+        if (CreateDirectoryW(path.c_str(), sa.lpSecurityDescriptor ? &sa : nullptr)) result = path;
+    }
+    if (sd) LocalFree(sd);
+    return result;
 }
 
 bool RunAndWait(std::wstring commandLine, DWORD timeoutMs) {
@@ -410,11 +454,8 @@ void UpdateInstaller::Run(ReleaseAsset asset, HWND notify) {
     state_.store(State::Installing);
 
     // 2. Unpack into a fresh temporary folder with Windows' own tar (Windows 10 1803+)
-    wchar_t temp[MAX_PATH];
-    GetTempPathW(MAX_PATH, temp);
-    std::wstring work = std::wstring(temp) + L"GoNhanh-update-" + std::to_wstring(GetCurrentProcessId());
-    DeleteTree(work);
-    CreateDirectoryW(work.c_str(), nullptr);
+    std::wstring work = CreateWorkspace();
+    if (work.empty()) return finish(Fail(L"không tạo được thư mục tạm"));
     std::wstring zipPath = work + L"\\package.zip";
     std::wstring unpacked = work + L"\\files";
     CreateDirectoryW(unpacked.c_str(), nullptr);

@@ -1,5 +1,6 @@
 #include "shortcuts_dialog.h"
 #include "fluent_ui.h"
+#include "ime_state.h"
 #include "resource.h"
 #include "settings.h"
 #include "settings_window.h"
@@ -965,6 +966,11 @@ LRESULT CALLBACK ShortcutsDialog::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LP
 
         case WM_GETOBJECT:
             return a11y::OnGetObject(hwnd, wParam, lParam, d);
+
+        case WM_ACTIVATE:
+            // Text still being sent to the previous app must not land in these fields
+            if (LOWORD(wParam) != WA_INACTIVE) OwnWindowActivated();
+            break;
 
         case WM_SETFOCUS:
             if (!d->showFocus_) SetFocus(d->triggerEdit_);  // Activated by the mouse or Alt+Tab: type right away
