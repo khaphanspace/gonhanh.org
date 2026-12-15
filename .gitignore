@@ -59,4 +59,8 @@ obj/
 plans/
 CLAUDE.md
 platforms/windows/build/
+platforms/windows/build-*/
+platforms/windows/publish/
+platforms/windows/publish-*/
+platforms/windows/GoNhanh-*-win-*.zip
 repomix-output.xml

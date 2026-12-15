@@ -1,5 +1,6 @@
 #include "app_compat.h"
 #include <psapi.h>
+#include <oleacc.h>
 
 namespace gonhanh {
 
@@ -53,8 +54,13 @@ std::wstring AppCompat::GetForegroundAppName() {
     // Cache result
     cachedPid_ = pid;
     cachedAppName_ = appName;
+    cachedAppPath_ = fullPath;
 
     return appName;
+}
+
+std::wstring AppCompat::GetForegroundAppPath() {
+    return GetForegroundAppName().empty() ? std::wstring() : cachedAppPath_;
 }
 
 bool AppCompat::IsProblematicApp(const std::wstring& appName) {
@@ -114,6 +120,76 @@ void AppCompat::ClearDetectionCache() {
     cachedDetection_ = DetectionResult();
 }
 
+// The window class of the window with keyboard focus in the foreground app
+static bool FocusedWindowClassIs(const wchar_t* className) {
+    HWND foreground = GetForegroundWindow();
+    DWORD thread = foreground ? GetWindowThreadProcessId(foreground, nullptr) : 0;
+    GUITHREADINFO info = { sizeof(info) };
+    if (!thread || !GetGUIThreadInfo(thread, &info) || !info.hwndFocus) return false;
+    wchar_t name[64] = {};
+    return GetClassNameW(info.hwndFocus, name, ARRAYSIZE(name)) > 0 && wcscmp(name, className) == 0;
+}
+
+// Firefox exposes its window UI under an "application" root and every web page (and frame) as a
+// "document" (MSAA roles), so the focused element's ancestors tell an address bar from a page field
+bool AppCompat::FocusInWebPage() {
+    HWND foreground = GetForegroundWindow();
+    DWORD thread = foreground ? GetWindowThreadProcessId(foreground, nullptr) : 0;
+    GUITHREADINFO info = { sizeof(info) };
+    if (!thread || !GetGUIThreadInfo(thread, &info) || !info.hwndFocus) return true;
+
+    IAccessible* acc = nullptr;
+    if (FAILED(AccessibleObjectFromWindow(info.hwndFocus, OBJID_CLIENT, IID_IAccessible,
+                                          reinterpret_cast<void**>(&acc))) || !acc) {
+        return true;
+    }
+    // Down to the focused element (each level may report a descendant that has the focus)
+    for (int depth = 0; depth < 16; ++depth) {
+        VARIANT focus;
+        VariantInit(&focus);
+        if (FAILED(acc->get_accFocus(&focus)) || focus.vt != VT_DISPATCH || !focus.pdispVal) {
+            VariantClear(&focus);  // Itself, a simple child (same ancestors) or none
+            break;
+        }
+        IAccessible* child = nullptr;
+        HRESULT hr = focus.pdispVal->QueryInterface(IID_IAccessible, reinterpret_cast<void**>(&child));
+        VariantClear(&focus);
+        if (FAILED(hr) || !child) break;
+        acc->Release();
+        acc = child;
+    }
+    // Up to the root: a document on the way means a page
+    bool page = true;  // Unknown (the walk failed or went on too long) counts as a page
+    for (int depth = 0; depth < 64; ++depth) {
+        VARIANT self;
+        self.vt = VT_I4;
+        self.lVal = CHILDID_SELF;
+        VARIANT role;
+        VariantInit(&role);
+        const bool known = SUCCEEDED(acc->get_accRole(self, &role)) && role.vt == VT_I4;
+        const LONG r = known ? role.lVal : 0;
+        VariantClear(&role);
+        if (r == ROLE_SYSTEM_DOCUMENT) break;
+        if (r == ROLE_SYSTEM_APPLICATION) {  // The browser window's root
+            page = false;
+            break;
+        }
+        IDispatch* parent = nullptr;
+        if (acc->get_accParent(&parent) != S_OK || !parent) {
+            page = false;  // Reached the top with no document on the way
+            break;
+        }
+        IAccessible* next = nullptr;
+        parent->QueryInterface(IID_IAccessible, reinterpret_cast<void**>(&next));
+        parent->Release();
+        if (!next) break;
+        acc->Release();
+        acc = next;
+    }
+    acc->Release();
+    return page;
+}
+
 DetectionResult AppCompat::DetectInjectionMethod(const std::wstring& appName) {
     // Convert to lowercase for case-insensitive comparison
     std::wstring lower = appName;
@@ -121,21 +197,25 @@ DetectionResult AppCompat::DetectInjectionMethod(const std::wstring& appName) {
         c = towlower(c);
     }
 
-    // Terminals: need slow injection (8000/25000/8000 µs)
-    if (lower == L"windowsterminal.exe" ||
-        lower == L"cmd.exe" ||
-        lower == L"powershell.exe" ||
-        lower == L"pwsh.exe" ||
-        lower == L"conhost.exe") {
-        return DetectionResult(InjectionMethod::Slow, 8000, 25000, 8000);
-    }
-
-    // VSCode-based editors: need slow injection
-    if (lower == L"code.exe" ||
-        lower == L"cursor.exe" ||
-        lower == L"code - insiders.exe" ||
-        lower == L"windsurf.exe") {
-        return DetectionResult(InjectionMethod::Slow, 8000, 25000, 8000);
+    // Terminals and editors with a terminal-style input path: they read keystrokes
+    // per frame, so a single burst of backspaces + text drops or reorders characters
+    // (diacritics lost, issue #362). Pace them (8000/25000/8000 µs).
+    static const wchar_t* const kPacedApps[] = {
+        // Console hosts and shells
+        L"windowsterminal.exe", L"openconsole.exe", L"conhost.exe",
+        L"cmd.exe", L"powershell.exe", L"pwsh.exe",
+        // GPU-rendered terminals
+        L"warp.exe", L"wezterm-gui.exe", L"alacritty.exe", L"rio.exe",
+        // Other terminal emulators (mintty = Git Bash / MSYS2 / Cygwin)
+        L"mintty.exe", L"conemu.exe", L"conemu64.exe",
+        L"tabby.exe", L"hyper.exe", L"termius.exe",
+        // VS Code-based editors (xterm.js / Monaco)
+        L"code.exe", L"code - insiders.exe", L"cursor.exe", L"windsurf.exe",
+    };
+    for (const wchar_t* app : kPacedApps) {
+        if (lower == app) {
+            return DetectionResult(InjectionMethod::Slow, 8000, 25000, 8000);
+        }
     }
 
     // Electron chat apps: medium slow
@@ -146,21 +226,45 @@ DetectionResult AppCompat::DetectInjectionMethod(const std::wstring& appName) {
         return DetectionResult(InjectionMethod::Slow, 3000, 8000, 3000);
     }
 
-    // Browsers: check if in address bar (future: UI Automation)
-    // For now, use selection method for browser address bars
-    // Note: This is a simplification - proper detection requires UI Automation
-    if (lower == L"chrome.exe" ||
-        lower == L"msedge.exe" ||
-        lower == L"firefox.exe" ||
-        lower == L"brave.exe" ||
-        lower == L"opera.exe") {
-        // For browsers, use slightly slower timing
-        // Address bar detection would require UI Automation
-        return DetectionResult(InjectionMethod::Fast, 500, 1500, 800);
+    // Browsers: medium pacing for web apps that intercept input, as on macOS (3000/8000/3000 µs).
+    // The address bar also gets an empty char first, which replaces its selected autocomplete
+    // suggestion; one more Backspace then removes it.
+    static const wchar_t* const kChromium[] = {
+        L"chrome.exe", L"msedge.exe", L"brave.exe", L"opera.exe", L"vivaldi.exe", L"chromium.exe",
+        L"thorium.exe", L"arc.exe", L"comet.exe",
+    };
+    static const wchar_t* const kFirefox[] = {
+        L"firefox.exe", L"librewolf.exe", L"waterfox.exe", L"floorp.exe", L"zen.exe",
+    };
+    bool chromium = false, firefox = false;
+    for (const wchar_t* app : kChromium) {
+        if (lower == app) chromium = true;
+    }
+    for (const wchar_t* app : kFirefox) {
+        if (lower == app) firefox = true;
+    }
+    // Cốc Cốc and Yandex name their exe "browser.exe", a name other apps use too: also check
+    // the install folder (...\CocCoc\Browser\..., ...\Yandex\YandexBrowser\...)
+    if (lower == L"browser.exe") {
+        std::wstring path = cachedAppPath_;
+        for (auto& c : path) c = towlower(c);
+        chromium = path.find(L"\\coccoc\\") != std::wstring::npos || path.find(L"\\yandex\\") != std::wstring::npos;
+    }
+    if (chromium && FocusedWindowClassIs(L"Chrome_RenderWidgetHostHWND")) {
+        // A web page (its own child window; the address bar and the rest of the browser's UI
+        // live in the top-level one). No empty char here: a field that rejects it (maxlength
+        // reached) would let the extra Backspace delete a real letter ("x á" -> "xá").
+        return DetectionResult(InjectionMethod::Slow, 3000, 8000, 3000);
+    }
+    if (chromium || firefox) {
+        DetectionResult result(InjectionMethod::EmptyCharPrefix, 3000, 8000, 3000);
+        // Firefox draws its UI and pages in the same window: the sender asks which one has focus
+        result.prefixOutsidePageOnly = firefox;
+        return result;
     }
 
-    // Default: fast injection (200/800/500 µs)
-    return DetectionResult(InjectionMethod::Fast, 200, 800, 500);
+    // Default: one unpaced burst, sent straight from the hook (sub-millisecond)
+    return DetectionResult(InjectionMethod::Fast, 0, 0, 0);
 }
 
 } // namespace gonhanh

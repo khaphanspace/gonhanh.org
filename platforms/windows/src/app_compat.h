@@ -9,14 +9,20 @@ namespace gonhanh {
 enum class InjectionMethod : uint8_t {
     Fast = 0,       // Default: minimal delays (200/800/500 µs)
     Slow = 1,       // For terminals, Electron apps (8000/25000/8000 µs)
-    Selection = 2   // For browser address bars (Shift+Left select + type)
+    Selection = 2,  // Shift+Left select + type
+    // Browsers (as on macOS): an address bar's inline autocomplete keeps the suggestion selected
+    // after the caret, so the first Backspace only removes the suggestion and a letter is left
+    // over ("Tungf" → "Tuùng"). Typing U+202F first replaces the suggestion; one more Backspace
+    // then removes it along with the replaced letters. Outside web pages only: a full maxlength
+    // field would reject the char and the extra Backspace would delete a real letter.
+    EmptyCharPrefix = 3
 };
 
 // Timing configuration for injection
 struct InjectionTiming {
-    uint32_t backspaceDelayUs = 200;   // Delay after each backspace
-    uint32_t waitDelayUs = 800;        // Delay before sending text
-    uint32_t textDelayUs = 500;        // Delay between text characters
+    uint32_t backspaceDelayUs = 0;     // Delay after each backspace (0 = no pacing)
+    uint32_t waitDelayUs = 0;          // Delay before sending text
+    uint32_t textDelayUs = 0;          // Delay between text characters
 };
 
 // Detection result with method and timing
@@ -24,6 +30,9 @@ struct DetectionResult {
     InjectionMethod method = InjectionMethod::Fast;
     InjectionTiming timing;
     DWORD timestamp = 0;  // GetTickCount() for TTL
+    // EmptyCharPrefix in an app that draws its UI and pages in one window (Firefox): the sender
+    // asks FocusInWebPage() before each prefix and leaves it out inside a page
+    bool prefixOutsidePageOnly = false;
 
     DetectionResult() = default;
     DetectionResult(InjectionMethod m, uint32_t bs, uint32_t wait, uint32_t text)
@@ -36,6 +45,8 @@ public:
 
     // Get current foreground app name
     std::wstring GetForegroundAppName();
+    // Full exe path of that app (cached with the name); "" if unknown
+    std::wstring GetForegroundAppPath();
 
     // Check if app has known compatibility issues
     bool IsProblematicApp(const std::wstring& appName);
@@ -49,6 +60,11 @@ public:
     // Clear detection cache (called on app switch)
     void ClearDetectionCache();
 
+    // Whether the keyboard focus is inside a web page (an accessibility "document") rather than
+    // the browser's own UI such as the address bar. Asks the foreground app over MSAA, so call it
+    // off the hook thread (the injector's worker), with COM initialized. Unknown counts as a page.
+    static bool FocusInWebPage();
+
 private:
     AppCompat() = default;
     ~AppCompat() = default;
@@ -56,6 +72,7 @@ private:
     AppCompat& operator=(const AppCompat&) = delete;
 
     std::wstring cachedAppName_;
+    std::wstring cachedAppPath_;
     DWORD cachedPid_ = 0;
 
     // Detection cache with TTL
