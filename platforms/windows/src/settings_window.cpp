@@ -307,6 +307,8 @@ void SettingsWindow::DestroyIfHidden() {
     // The Shortcuts and per-app windows are owned by this one and go with it, so wait until
     // both are closed: closing one must not take the other (and its unsaved fields) with it.
     if (visible_ || ShortcutsDialog::Instance().IsVisible() || PerAppDialog::Instance().IsVisible()) return;
+    // Waiting for the UAC answer: it is posted to this window (OnElevateResult destroys it after)
+    if (g_elevating) return;
     if (hwnd_) {
         DestroyWindow(hwnd_);
     }
@@ -1280,6 +1282,7 @@ void SettingsWindow::OnElevateResult(bool started, DWORD error) {
     settings.Save();
     g_elevateError = error == ERROR_CANCELLED ? L"Đã hủy hộp thoại UAC" : L"Không lấy được quyền quản trị";
     Refresh();
+    DestroyIfHidden();  // Settings was closed while UAC was open
 }
 
 void SettingsWindow::StopHotkeyRecording() {
