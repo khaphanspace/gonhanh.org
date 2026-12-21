@@ -242,6 +242,8 @@ void TextInjector::Run(const Job& job) {
     int backspaces = job.backspaces;
     if (backspaces > 0 && job.method == InjectionMethod::EmptyCharPrefix &&
         (!job.prefixOutsidePageOnly || !AppCompat::FocusInWebPage())) {
+        // FocusInWebPage calls into the browser and can take a while: focus may have moved meanwhile
+        if (cancelled()) return;
         // Replaces a selected autocomplete suggestion (address bars); one more Backspace removes it
         const uint32_t emptyChar = 0x202F;
         AppendText(inputs, &emptyChar, 1);
