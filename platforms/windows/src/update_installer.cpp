@@ -415,6 +415,10 @@ UpdateInstaller::~UpdateInstaller() {
     if (worker_.joinable()) worker_.detach();  // Process exit: nothing to wait for
 }
 
+void UpdateInstaller::WaitForSwap(unsigned long timeoutMs) {
+    if (swapLock_.try_lock_for(std::chrono::milliseconds(timeoutMs))) swapLock_.unlock();
+}
+
 std::wstring UpdateInstaller::Error() const {
     std::lock_guard<std::mutex> guard(mutex_);
     return error_;
@@ -494,6 +498,7 @@ void UpdateInstaller::Run(ReleaseAsset asset, HWND notify) {
     }
 
     // 3. Swap the files: rename what is there to *.old (also the running exe), copy the new ones
+    std::lock_guard<std::timed_mutex> swapping(swapLock_);  // Quitting waits for this (WaitForSwap)
     const std::wstring self = ExePath();
     const std::wstring appDir = DirOf(self);
     std::vector<std::wstring> files;

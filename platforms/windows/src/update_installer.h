@@ -53,6 +53,9 @@ public:
     State GetState() const { return state_.load(); }
     int Progress() const { return progress_.load(); }  // 0-100 while downloading
     std::wstring Error() const;
+    // Exit or sign-out: waits (up to `timeoutMs`) while files are being swapped, so quitting
+    // can't stop the update between renaming GoNhanh.exe and copying the new one (or rolling back)
+    void WaitForSwap(unsigned long timeoutMs);
 
 private:
     UpdateInstaller() = default;
@@ -65,6 +68,7 @@ private:
     mutable std::mutex mutex_;
     std::wstring error_;
     std::thread worker_;
+    std::timed_mutex swapLock_;  // Held by the worker from the swap until the new version starts
 };
 
 // The README.txt at `path` is GoNhanh's (starts with its title "Gõ Nhanh"): in a shared folder
