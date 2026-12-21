@@ -1,5 +1,6 @@
 #include "a11y.h"
 #include <uiautomation.h>
+#include <functional>
 #include <map>
 
 namespace gonhanh::a11y {
@@ -144,13 +145,16 @@ private:
     LONG refs_ = 1;
 };
 
-// One item of the source, by index
+// One item of the source. It keeps the item's key, not its position: a screen reader may hold
+// on to it while items are inserted or removed before it (editing a shortcut adds "Hủy sửa").
 class ItemProvider : public IRawElementProviderSimple,
                      public IRawElementProviderFragment,
                      public IInvokeProvider,
                      public IToggleProvider {
 public:
-    ItemProvider(RootProvider* root, int index) : root_(root), index_(index) { root_->AddRef(); }
+    ItemProvider(RootProvider* root, int index) : root_(root), key_(root->source_->ItemKey(index)), index_(index) {
+        root_->AddRef();
+    }
 
     // IUnknown
     ULONG STDMETHODCALLTYPE AddRef() override { return InterlockedIncrement(&refs_); }
@@ -207,7 +211,7 @@ public:
                                   : item.role == Role::Link   ? UIA_HyperlinkControlTypeId
                                                               : UIA_ButtonControlTypeId);
                 break;
-            case UIA_AutomationIdPropertyId: *ret = BstrVariant(L"item" + std::to_wstring(index_)); break;
+            case UIA_AutomationIdPropertyId: *ret = BstrVariant(L"item" + std::to_wstring(key_)); break;
             case UIA_IsKeyboardFocusablePropertyId:
             case UIA_IsEnabledPropertyId: *ret = BoolVariant(true); break;
             case UIA_HasKeyboardFocusPropertyId:
@@ -225,7 +229,7 @@ public:
     // IRawElementProviderFragment
     HRESULT STDMETHODCALLTYPE Navigate(NavigateDirection direction, IRawElementProviderFragment** ret) override {
         *ret = nullptr;
-        if (!root_->source_) return UIA_E_ELEMENTNOTAVAILABLE;
+        if (!Valid()) return UIA_E_ELEMENTNOTAVAILABLE;
         int n = root_->source_->ItemCount();
         switch (direction) {
             case NavigateDirection_Parent:
@@ -243,10 +247,10 @@ public:
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE GetRuntimeId(SAFEARRAY** ret) override {
-        int id[] = { UiaAppendRuntimeId, index_ + 1 };
-        *ret = SafeArrayCreateVector(VT_I4, 0, 2);
+        int id[] = { UiaAppendRuntimeId, static_cast<int>(key_ >> 32), static_cast<int>(key_ & 0xFFFFFFFF) };
+        *ret = SafeArrayCreateVector(VT_I4, 0, 3);
         if (!*ret) return E_OUTOFMEMORY;
-        for (LONG i = 0; i < 2; i++) SafeArrayPutElement(*ret, &i, &id[i]);
+        for (LONG i = 0; i < 3; i++) SafeArrayPutElement(*ret, &i, &id[i]);
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE get_BoundingRectangle(UiaRect* ret) override {
@@ -293,14 +297,29 @@ public:
 
 private:
     ~ItemProvider() { root_->Release(); }
-    bool Valid() const { return root_->source_ && index_ < root_->source_->ItemCount(); }
-    bool Get(Item* item) const {
+    // Finds the item again by its key (index_ is where it was last seen); false once it is gone
+    bool Valid() {
+        Source* source = root_->source_;
+        if (!source) return false;
+        int n = source->ItemCount();
+        if (index_ >= 0 && index_ < n && source->ItemKey(index_) == key_) return true;
+        for (int i = 0; i < n; i++) {
+            if (source->ItemKey(i) == key_) {
+                index_ = i;
+                return true;
+            }
+        }
+        index_ = -1;
+        return false;
+    }
+    bool Get(Item* item) {
         if (!Valid()) return false;
         *item = root_->source_->GetItem(index_);
         return true;
     }
 
     RootProvider* root_;
+    uint64_t key_;
     int index_;
     LONG refs_ = 1;
 };
@@ -345,6 +364,14 @@ void NotifyToggled(HWND hwnd, int index, bool checked) {
         simple->Release();
     }
     item->Release();
+}
+
+uint64_t KeyOf(int kind, int index) {
+    return (static_cast<uint64_t>(kind + 1) << 32) | static_cast<uint32_t>(index);
+}
+
+uint64_t KeyOf(int kind, const std::wstring& name) {
+    return (static_cast<uint64_t>(kind + 1) << 32) | static_cast<uint32_t>(std::hash<std::wstring>{}(name));
 }
 
 void Disconnect(HWND hwnd) {

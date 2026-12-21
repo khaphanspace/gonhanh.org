@@ -459,6 +459,16 @@ a11y::Item PerAppDialog::GetItem(int index) {
     return item;
 }
 
+uint64_t PerAppDialog::ItemKey(int index) {
+    auto targets = FocusTargets();
+    if (index < 0 || index >= static_cast<int>(targets.size())) return 0;
+    const HitResult& t = targets[index];
+    const int kind = static_cast<int>(t.kind);
+    // A row's controls follow its app when another app is forgotten
+    if (t.kind == Hit::ForgetAll) return a11y::KeyOf(kind, 0);
+    return a11y::KeyOf(kind, apps_[t.index].first);
+}
+
 int PerAppDialog::FocusedItem() {
     auto targets = FocusTargets();
     for (size_t i = 0; i < targets.size(); i++) {
@@ -594,6 +604,12 @@ LRESULT CALLBACK PerAppDialog::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                 d->focus_ = hit.kind == Hit::Row ? HitResult{ Hit::Toggle, hit.index } : hit;
                 d->showFocus_ = false;  // The ring is for keyboard use
                 d->Activate(hit);
+                // Screen readers follow a clicked switch too
+                const int index = d->focus_.kind == Hit::Toggle && GetFocus() == hwnd ? d->FocusedItem() : -1;
+                if (index >= 0) {
+                    a11y::NotifyFocus(hwnd, index);
+                    a11y::NotifyToggled(hwnd, index, d->apps_[d->focus_.index].second);
+                }
             }
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;

@@ -54,6 +54,7 @@ private:
     // The two text fields are native edits, before these in the Tab order.
     int ItemCount() override;
     a11y::Item GetItem(int index) override;
+    uint64_t ItemKey(int index) override;
     void InvokeItem(int index) override;
     int FocusedItem() override;
     void FocusItem(int index) override;

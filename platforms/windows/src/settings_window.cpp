@@ -1187,6 +1187,12 @@ a11y::Item SettingsWindow::GetItem(int index) {
     return item;
 }
 
+uint64_t SettingsWindow::ItemKey(int index) {
+    auto targets = FocusTargets();
+    if (index < 0 || index >= static_cast<int>(targets.size())) return 0;
+    return a11y::KeyOf(static_cast<int>(targets[index].kind), targets[index].index);
+}
+
 int SettingsWindow::FocusedItem() {
     auto targets = FocusTargets();
     for (size_t i = 0; i < targets.size(); i++) {
@@ -1515,6 +1521,14 @@ LRESULT CALLBACK SettingsWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPA
                 if (hit.kind != Hit::Scrollbar) w->focus_ = hit;
                 w->showFocus_ = false;
                 w->Activate(hit);
+                // Screen readers follow clicks too: the focus is here now, and a switch may have flipped
+                const int index = GetFocus() == hwnd ? w->FocusedItem() : -1;
+                if (index >= 0) {
+                    a11y::NotifyFocus(hwnd, index);
+                    if (w->focus_.kind == Hit::Row && RowIsToggle(kRows[w->focus_.index])) {
+                        a11y::NotifyToggled(hwnd, index, ToggleValue(w->focus_.index));
+                    }
+                }
             }
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;

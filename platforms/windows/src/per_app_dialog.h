@@ -48,6 +48,7 @@ private:
     // a11y::Source: "Quên tất cả", then per app its toggle and its forget button
     int ItemCount() override;
     a11y::Item GetItem(int index) override;
+    uint64_t ItemKey(int index) override;
     void InvokeItem(int index) override;
     int FocusedItem() override;
     void FocusItem(int index) override;

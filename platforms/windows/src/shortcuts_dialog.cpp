@@ -743,6 +743,18 @@ a11y::Item ShortcutsDialog::GetItem(int index) {
     return item;
 }
 
+uint64_t ShortcutsDialog::ItemKey(int index) {
+    auto targets = FocusTargets();
+    if (index < 0 || index >= static_cast<int>(targets.size())) return 0;
+    const HitResult& t = targets[index];
+    const int kind = static_cast<int>(t.kind);
+    // A row's controls follow its shortcut when another one is added or deleted
+    if (t.kind == Hit::Toggle || t.kind == Hit::Row || t.kind == Hit::Delete) {
+        return a11y::KeyOf(kind, List()[t.index].trigger);
+    }
+    return a11y::KeyOf(kind, t.index);
+}
+
 int ShortcutsDialog::FocusedItem() {
     auto targets = FocusTargets();
     for (size_t i = 0; i < targets.size(); i++) {
@@ -921,6 +933,12 @@ LRESULT CALLBACK ShortcutsDialog::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LP
                 d->focus_ = hit;
                 d->showFocus_ = false;  // The ring is for keyboard use
                 d->Activate(hit);
+                // Screen readers follow a clicked switch too
+                const int index = hit.kind == Hit::Toggle && GetFocus() == hwnd ? d->FocusedItem() : -1;
+                if (index >= 0) {
+                    a11y::NotifyFocus(hwnd, index);
+                    a11y::NotifyToggled(hwnd, index, List()[hit.index].enabled);
+                }
             }
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;

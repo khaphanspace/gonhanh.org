@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include <cstdint>
 #include <string>
 
 // Keyboard focus and screen-reader support for the custom-painted windows (Settings, Bảng gõ
@@ -23,6 +24,10 @@ public:
     virtual ~Source() = default;
     virtual int ItemCount() = 0;
     virtual Item GetItem(int index) = 0;
+    // Identity of the control at `index`, kept while items are added or removed around it (a
+    // screen reader may hold on to an item), never 0. Includes the kind: a toggle and the delete
+    // button of the same row differ.
+    virtual uint64_t ItemKey(int index) = 0;
     virtual void InvokeItem(int index) = 0;  // Click / toggle
     virtual int FocusedItem() = 0;           // -1 when none
     virtual void FocusItem(int index) = 0;   // Move the keyboard focus (and show it)
@@ -34,6 +39,10 @@ LRESULT OnGetObject(HWND hwnd, WPARAM wParam, LPARAM lParam, Source* source);
 void NotifyFocus(HWND hwnd, int index);
 // After a CheckBox item changed (by keyboard, mouse or elsewhere)
 void NotifyToggled(HWND hwnd, int index, bool checked);
+// ItemKey helpers: a fixed control (kind + its number), or one tied to a name that keeps it when
+// the list around it changes (a shortcut's trigger, an app)
+uint64_t KeyOf(int kind, int index);
+uint64_t KeyOf(int kind, const std::wstring& name);
 // WM_DESTROY: drops the provider; later calls from screen readers fail cleanly
 void Disconnect(HWND hwnd);
 
