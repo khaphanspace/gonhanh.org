@@ -183,6 +183,11 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             return 0;
         }
 
+        case WM_ENDSESSION:
+            // Signing out: the process ends once this returns, maybe with a startup change unwritten
+            if (wParam) gonhanh::FinishStartupChanges(4000);
+            return 0;
+
         case WM_DESTROY:
             PostQuitMessage(0);
             return 0;
@@ -442,6 +447,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPSTR cmdLine, int nSho
     tray.Destroy();
     hook.Uninstall();
     ime_clear_all();
+    gonhanh::FinishStartupChanges(10000);  // Autostart turned off just before quitting
 
     gonhanh::LogInfo(L"GoNhanh shut down successfully");
     gonhanh::FinishUninstall();  // After Gỡ cài đặt or `gonhanh uninstall`: delete the files now

@@ -341,6 +341,11 @@ void SetStartup(bool autoStart, bool elevated) {
     }).detach();
 }
 
+void FinishStartupChanges(unsigned long timeoutMs) {
+    std::unique_lock<std::mutex> guard(g_worker.lock);
+    g_worker.idle.wait_for(guard, std::chrono::milliseconds(timeoutMs), [] { return !g_worker.working; });
+}
+
 bool RemoveStartup() {
     // A worker still applying the startup state (uninstall right after launch) would write the
     // task or Run entry back after they are removed: stop further writes and let it finish first

@@ -19,6 +19,10 @@ namespace gonhanh {
 // differs, and a state already requested in this process is not applied again.
 void SetStartup(bool autoStart, bool elevated);
 
+// Exit or sign-out: waits (up to `timeoutMs`) until the worker has written the last requested
+// state, so autostart turned off right before quitting still removes the task
+void FinishStartupChanges(unsigned long timeoutMs);
+
 // Uninstall: deletes the startup task and the Run entry now (not on the worker). False if the
 // task couldn't be deleted (an elevated task needs administrator rights).
 bool RemoveStartup();
