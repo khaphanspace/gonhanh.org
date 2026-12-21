@@ -456,7 +456,9 @@ void KeyboardHook::RecordKey(HWND target, DWORD vk, bool keyDown, bool isModifie
     uint32_t combo = 0;
     if (keyDown) {
         if (isModifier) {
-            recordPeak_ |= mods;
+            // The largest set held at one time, not the union of everything pressed: holding
+            // Ctrl while tapping Shift, then Alt, must not record Ctrl+Alt+Shift
+            if (hotkey::ModCount(mods) > hotkey::ModCount(recordPeak_)) recordPeak_ = mods;
             return;
         }
         if (vk == VK_ESCAPE && mods == 0) {
@@ -544,19 +546,18 @@ LRESULT CALLBACK KeyboardHook::LowLevelKeyboardProc(int nCode, WPARAM wParam, LP
         return 1;
     }
 
-    // Modifier-only hotkey (e.g. Ctrl+Shift): fires when one of its keys is released after they
-    // were all held together with no other key in between. The keys themselves pass through.
+    // Modifier-only hotkey (e.g. Ctrl+Shift): fires when one of its keys is released while they
+    // are all held together, with no other key or modifier pressed since all modifiers were up.
+    // The keys themselves pass through.
     const uint32_t hk = g_instance->hotkey_.load(std::memory_order_relaxed);
     if (hotkey::Vk(hk) == 0) {
+        const uint32_t chord = hotkey::Mods(hk);
         if (isModifier && keyDown) {
-            if (modsBefore == 0) {
-                g_instance->tapPeak_ = 0;
-                g_instance->tapClean_ = true;
-            }
-            g_instance->tapPeak_ |= mods;
+            if (modsBefore == 0) g_instance->tapClean_ = true;
+            if (mods & ~chord) g_instance->tapClean_ = false;  // A modifier outside the chord
         } else if (keyDown) {
             g_instance->tapClean_ = false;
-        } else if (isModifier && g_instance->tapClean_ && g_instance->tapPeak_ == hotkey::Mods(hk)) {
+        } else if (isModifier && g_instance->tapClean_ && modsBefore == chord) {
             g_instance->tapClean_ = false;
             g_instance->PostToggle();
         }

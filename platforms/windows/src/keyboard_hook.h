@@ -123,13 +123,12 @@ private:
     HWND notifyHwnd_ = nullptr;
     std::atomic<uint32_t> hotkey_{hotkey::kDefault};
     std::atomic<HWND> recordHwnd_{nullptr};
-    uint32_t recordPeak_ = 0;  // Modifiers held together while recording
+    uint32_t recordPeak_ = 0;  // Largest set of modifiers held together while recording
     // Modifier keys (bits as in modifiers_) already down when recording began: their key-down
     // reached the app, so their key-up must too, or Windows keeps them pressed
     uint8_t recordHeld_ = 0;
-    // Modifier-only hotkey: modifiers pressed together since all were up, and whether any
-    // other key was pressed meanwhile
-    uint32_t tapPeak_ = 0;
+    // Modifier-only hotkey: no other key, click or modifier outside the chord since all
+    // modifiers were up
     bool tapClean_ = false;
     bool enabled_ = true;
     bool processing_ = false;
