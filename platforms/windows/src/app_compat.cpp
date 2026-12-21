@@ -1,6 +1,9 @@
 #include "app_compat.h"
 #include <psapi.h>
 #include <oleacc.h>
+#include <atomic>
+#include <memory>
+#include <thread>
 
 namespace gonhanh {
 
@@ -188,6 +191,32 @@ bool AppCompat::FocusInWebPage() {
     }
     acc->Release();
     return page;
+}
+
+bool AppCompat::FocusInWebPageWithin(DWORD timeoutMs) {
+    // At most one query in flight: while one is stuck in a hung browser, don't pile up more
+    static std::atomic<bool> running{ false };
+    if (running.exchange(true)) return true;
+
+    struct Query {
+        HANDLE done = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        bool page = true;
+        ~Query() { if (done) CloseHandle(done); }
+    };
+    auto query = std::make_shared<Query>();
+    if (!query->done) {
+        running = false;
+        return true;
+    }
+    std::thread([query] {
+        HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        query->page = FocusInWebPage();
+        if (SUCCEEDED(init)) CoUninitialize();
+        running = false;
+        SetEvent(query->done);
+    }).detach();
+    // The thread keeps `query` alive if it outlasts this wait
+    return WaitForSingleObject(query->done, timeoutMs) == WAIT_OBJECT_0 ? query->page : true;
 }
 
 DetectionResult AppCompat::DetectInjectionMethod(const std::wstring& appName) {

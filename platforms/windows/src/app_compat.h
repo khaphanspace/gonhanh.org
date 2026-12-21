@@ -31,7 +31,7 @@ struct DetectionResult {
     InjectionTiming timing;
     DWORD timestamp = 0;  // GetTickCount() for TTL
     // EmptyCharPrefix in an app that draws its UI and pages in one window (Firefox): the sender
-    // asks FocusInWebPage() before each prefix and leaves it out inside a page
+    // asks FocusInWebPageWithin() before each prefix and leaves it out inside a page
     bool prefixOutsidePageOnly = false;
 
     DetectionResult() = default;
@@ -61,9 +61,14 @@ public:
     void ClearDetectionCache();
 
     // Whether the keyboard focus is inside a web page (an accessibility "document") rather than
-    // the browser's own UI such as the address bar. Asks the foreground app over MSAA, so call it
-    // off the hook thread (the injector's worker), with COM initialized. Unknown counts as a page.
+    // the browser's own UI such as the address bar. Asks the foreground app over MSAA and may block
+    // as long as it does: call it with COM initialized, through FocusInWebPageWithin. Unknown
+    // counts as a page.
     static bool FocusInWebPage();
+    // FocusInWebPage on a thread of its own, waiting at most `timeoutMs`: a browser that stops
+    // responding must not hold up the injector's worker (and every key queued behind it). Too slow,
+    // or an earlier query still stuck: counts as a page.
+    static bool FocusInWebPageWithin(DWORD timeoutMs);
 
 private:
     AppCompat() = default;
