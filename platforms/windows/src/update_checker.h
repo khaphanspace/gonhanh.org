@@ -3,6 +3,8 @@
 #include <string>
 #include <atomic>
 #include <mutex>
+#include <thread>
+#include "update_installer.h"
 
 namespace gonhanh {
 
@@ -33,6 +35,10 @@ public:
     // Get status text for display
     std::wstring GetStatusText() const;
 
+    // The latest release's Windows package (valid when status == Available); false if the
+    // release has none, then only the releases page can be offered
+    bool GetAsset(ReleaseAsset* asset) const;
+
 private:
     UpdateChecker() = default;
     ~UpdateChecker();
@@ -44,6 +50,8 @@ private:
 
     std::atomic<UpdateStatus> status_{UpdateStatus::Idle};
     std::wstring latestVersion_;
+    ReleaseAsset asset_;
+    bool hasAsset_ = false;
     mutable std::mutex mutex_;
     std::thread workerThread_;
 };

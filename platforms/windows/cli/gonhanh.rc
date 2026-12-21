@@ -1,0 +1,37 @@
+#include <winver.h>
+
+// APP_VERSION_* come from CMake; fallback for other builds
+#ifndef APP_VERSION_STRING
+#define APP_VERSION_STRING "0.0.0"
+#endif
+#ifndef APP_VERSION_MAJOR
+#define APP_VERSION_MAJOR 0
+#define APP_VERSION_MINOR 0
+#define APP_VERSION_PATCH 0
+#define APP_VERSION_BUILD 0
+#endif
+
+// Version shown in Explorer -> Properties -> Details, like GoNhanh.exe
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION APP_VERSION_MAJOR,APP_VERSION_MINOR,APP_VERSION_PATCH,APP_VERSION_BUILD
+PRODUCTVERSION APP_VERSION_MAJOR,APP_VERSION_MINOR,APP_VERSION_PATCH,APP_VERSION_BUILD
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "Go Nhanh - command line"
+            VALUE "ProductName", "Go Nhanh"
+            VALUE "FileVersion", APP_VERSION_STRING
+            VALUE "ProductVersion", APP_VERSION_STRING
+            VALUE "CompanyName", "GoNhanh"
+            VALUE "LegalCopyright", "GPL-3.0-or-later"
+            VALUE "OriginalFilename", "gonhanh.exe"
+            VALUE "InternalName", "gonhanh"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 0x04B0
+    END
+END
