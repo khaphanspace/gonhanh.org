@@ -30,6 +30,11 @@ bool RemoveStartup();
 // This process has administrator rights (elevated token)
 bool IsProcessElevated();
 
+// Exit code of an elevated copy (--elevate=<pid>) that UAC started as another account (a standard
+// user entering an administrator's password): it would use that account's settings and startup
+// task, so it leaves the running instance alone and exits with this code
+inline constexpr unsigned long kExitElevatedOtherAccount = 4;
+
 // GONHANH_TEST_INPUT=1 (test scripts): the startup task and Run entry are left alone and a
 // normal start doesn't hand over to the elevated task
 bool IsTestMode();

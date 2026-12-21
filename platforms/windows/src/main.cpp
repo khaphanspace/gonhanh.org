@@ -212,6 +212,29 @@ static void ReplaceRunningInstance(DWORD pid) {
     }
 }
 
+// The process `pid` belongs to another user than this one. A token we may not read is another
+// user's (a user can always read their own); a process that is already gone is not.
+static bool OwnedByOtherUser(DWORD pid) {
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!process) return GetLastError() == ERROR_ACCESS_DENIED;
+    bool other = true;
+    HANDLE theirs = nullptr;
+    HANDLE ours = nullptr;
+    alignas(TOKEN_USER) BYTE theirUser[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+    alignas(TOKEN_USER) BYTE ourUser[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+    DWORD size = 0;
+    if (OpenProcessToken(process, TOKEN_QUERY, &theirs) && OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &ours) &&
+        GetTokenInformation(theirs, TokenUser, theirUser, sizeof(theirUser), &size) &&
+        GetTokenInformation(ours, TokenUser, ourUser, sizeof(ourUser), &size)) {
+        other = !EqualSid(reinterpret_cast<TOKEN_USER*>(theirUser)->User.Sid,
+                          reinterpret_cast<TOKEN_USER*>(ourUser)->User.Sid);
+    }
+    if (theirs) CloseHandle(theirs);
+    if (ours) CloseHandle(ours);
+    CloseHandle(process);
+    return other;
+}
+
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPSTR cmdLine, int nShow) {
     const wchar_t* commandLine = GetCommandLineW();
     // Whole arguments only: the exe's own path may contain text like "--uninstall"
@@ -232,7 +255,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPSTR cmdLine, int nSho
     // copy was started with --elevate=<pid> of the running normal instance. Close that one, then
     // carry on as the only instance.
     if (const wchar_t* pid = gonhanh::ArgValue(args, L"--elevate=")) {
-        ReplaceRunningInstance(wcstoul(pid, nullptr, 10));
+        const DWORD running = wcstoul(pid, nullptr, 10);
+        // UAC ran this copy as another account: its HKCU and startup task are not the user's.
+        // The running instance reports it in Settings.
+        if (OwnedByOtherUser(running)) return static_cast<int>(gonhanh::kExitElevatedOtherAccount);
+        ReplaceRunningInstance(running);
     }
     // Same after an update: the new version (this process) closes the one that installed it
     if (const wchar_t* pid = gonhanh::ArgValue(args, L"--replace=")) {

@@ -185,6 +185,9 @@ bool ProcessElevated() {
 }
 bool g_elevating = false;     // UAC accepted, the elevated copy is taking over
 std::wstring g_elevateError;  // UAC cancelled or refused
+// WM_ELEVATE_RESULT error: UAC started the copy as another account. Customer bit (29) set, so
+// never a Win32 error code.
+constexpr DWORD kElevatedOtherAccount = 0x20000001;
 
 std::wstring ElevatedSubtitle() {
     const bool on = Settings::Instance().runElevated;
@@ -1259,7 +1262,7 @@ void SettingsWindow::SetRunElevated(bool on) {
         std::thread([hwnd, path, args] {
             HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
             SHELLEXECUTEINFOW sei = { sizeof(sei) };
-            sei.fMask = SEE_MASK_NOASYNC;
+            sei.fMask = SEE_MASK_NOASYNC | SEE_MASK_NOCLOSEPROCESS;
             sei.hwnd = hwnd;
             sei.lpVerb = L"runas";
             sei.lpFile = path.c_str();
@@ -1267,6 +1270,17 @@ void SettingsWindow::SetRunElevated(bool on) {
             sei.nShow = SW_SHOWNORMAL;
             BOOL ok = !path.empty() && ShellExecuteExW(&sei);
             DWORD error = ok ? 0 : GetLastError();
+            if (ok && sei.hProcess) {
+                // Taking over closes this instance within moments; a copy started as another
+                // account exits at once instead (kExitElevatedOtherAccount)
+                DWORD code = 0;
+                if (WaitForSingleObject(sei.hProcess, 15000) == WAIT_OBJECT_0 &&
+                    GetExitCodeProcess(sei.hProcess, &code) && code == kExitElevatedOtherAccount) {
+                    ok = FALSE;
+                    error = kElevatedOtherAccount;
+                }
+                CloseHandle(sei.hProcess);
+            }
             if (SUCCEEDED(init)) CoUninitialize();
             PostMessageW(hwnd, WM_ELEVATE_RESULT, ok, error);
         }).detach();
@@ -1280,7 +1294,9 @@ void SettingsWindow::OnElevateResult(bool started, DWORD error) {
     auto& settings = Settings::Instance();
     settings.runElevated = false;
     settings.Save();
-    g_elevateError = error == ERROR_CANCELLED ? L"Đã hủy hộp thoại UAC" : L"Không lấy được quyền quản trị";
+    g_elevateError = error == ERROR_CANCELLED          ? L"Đã hủy hộp thoại UAC"
+                     : error == kElevatedOtherAccount ? L"Cần quyền quản trị của chính tài khoản này"
+                                                      : L"Không lấy được quyền quản trị";
     Refresh();
     DestroyIfHidden();  // Settings was closed while UAC was open
 }
