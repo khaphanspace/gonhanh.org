@@ -124,7 +124,9 @@ std::wstring CliBinDir() {
     if (slash == std::wstring::npos) return {};
     dir.resize(slash);
     dir += L"\\bin";
-    return IsGoNhanhCliDir(dir) ? dir : std::wstring();
+    // Not IsGoNhanhCliDir: that wants a gonhanh.exe beside bin\, and this app may be renamed
+    // (GoNhanh-portable.exe). The running exe already marks this folder as the app's.
+    return FileExists(dir + L"\\gonhanh.exe") ? dir : std::wstring();
 }
 
 CliPathState GetCliPathState() {

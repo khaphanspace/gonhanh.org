@@ -351,7 +351,9 @@ void SettingsWindow::Create() {
         RECT frame = { 0, 0, 0, 0 };
         AdjustWindowRectExForDpi(&frame, style, FALSE, exStyle, dpi_);
         int available = (work.bottom - work.top) - (frame.bottom - frame.top) - S(24);
-        return (std::max)(S(kMinClientH), (std::min)(S(kClientH), available));
+        // The minimum only while it fits: a small screen at high scaling (1280×720 at 150%) has
+        // less room, and a window taller than the work area puts its title bar or pages off-screen
+        return (std::min)(available, (std::max)(S(kMinClientH), (std::min)(S(kClientH), available)));
     };
     RECT rc = { 0, 0, S(kClientW), clientHeight() };
     AdjustWindowRectExForDpi(&rc, style, FALSE, exStyle, dpi_);
