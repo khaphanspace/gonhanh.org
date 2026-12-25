@@ -180,7 +180,7 @@ private func isBreakKey(_ keyCode: CGKeyCode, shift: Bool) -> Bool {
 
 // MARK: - Injection Method
 
-private enum InjectionMethod {
+enum InjectionMethod: Equatable {
     case fast // Default: backspace + text with minimal delays
     case slow // Terminals/Electron: backspace + text with higher delays
     case charByChar // Safari Google Docs: backspace + text character-by-character
@@ -1923,9 +1923,15 @@ private func detectMethod() -> (InjectionMethod, (UInt32, UInt32, UInt32)) {
         DetectionCache.set(m, d, logKey: logKey); return (m, d)
     }
 
+    let resolved = resolveInjectionMethod(bundleId: bundleId, role: role)
+    return cached(resolved.method, resolved.delays, resolved.label)
+}
+
+/// Resolve the default injection method, delays, and log label for an app bundle ID and AX role.
+func resolveInjectionMethod(bundleId: String, role: String?) -> (method: InjectionMethod, delays: (UInt32, UInt32, UInt32), label: String) {
     // iPhone Mirroring (ScreenContinuity) - pass through all keys
     if bundleId == "com.apple.ScreenContinuity" {
-        return cached(.passthrough, (0, 0, 0), "pass:iphone")
+        return (.passthrough, (0, 0, 0), "pass:iphone")
     }
 
     // Remote desktop clients - pass through all keys
@@ -1939,29 +1945,29 @@ private func detectMethod() -> (InjectionMethod, (UInt32, UInt32, UInt32)) {
         "com.teamviewer.TeamViewer", // TeamViewer
     ]
     if remoteDesktopApps.contains(bundleId) {
-        return cached(.passthrough, (0, 0, 0), "pass:remote")
+        return (.passthrough, (0, 0, 0), "pass:remote")
     }
 
     // Selection method for autocomplete UI elements
     if role == "AXComboBox" {
-        return cached(.selection, (0, 0, 0), "sel:combo")
+        return (.selection, (0, 0, 0), "sel:combo")
     }
     if role == "AXSearchField" {
-        return cached(.selection, (0, 0, 0), "sel:search")
+        return (.selection, (0, 0, 0), "sel:search")
     }
 
     // Spotlight - use AX API direct manipulation (macOS 13+)
     if SpecialPanelAppDetector.isSpotlight(bundleId) || bundleId == "com.apple.systemuiserver" {
-        return cached(.axDirect, (0, 0, 0), "ax:spotlight")
+        return (.axDirect, (0, 0, 0), "ax:spotlight")
     }
 
     // Safari: address bar uses emptyCharPrefix, content areas (Google Docs) use charByChar
     // Must be checked BEFORE general browsers array since Safari needs special content handling
     if bundleId == "com.apple.Safari" || bundleId == "com.apple.SafariTechnologyPreview" {
         if role == "AXTextField" {
-            return cached(.emptyCharPrefix, (3000, 8000, 3000), "emptyChar:safari")
+            return (.emptyCharPrefix, (3000, 8000, 3000), "emptyChar:safari")
         }
-        return cached(.charByChar, (3000, 8000, 3000), "char:safari")
+        return (.charByChar, (3000, 8000, 3000), "char:safari")
     }
 
     // Browser address bars (AXTextField/AXTextArea/AXWindow): emptyCharPrefix to break autocomplete
@@ -1989,6 +1995,7 @@ private func detectMethod() -> (InjectionMethod, (UInt32, UInt32, UInt32)) {
         "com.vivaldi.Vivaldi.snapshot", // Vivaldi Snapshot
         "ru.yandex.desktop.yandex-browser", // Yandex Browser
         "net.imput.helium", // Helium
+        "com.ardia.browser", // Ardia
         // Opera
         "com.opera.Opera", // Opera
         "com.operasoftware.Opera", // Opera (alt)
@@ -2008,29 +2015,29 @@ private func detectMethod() -> (InjectionMethod, (UInt32, UInt32, UInt32)) {
     // All browser contexts use emptyCharPrefix to break autocomplete/suggestion highlights
     // Medium delays (3ms/8ms/3ms) to handle web apps with popup interception (e.g. Telegram Web)
     if browsers.contains(bundleId) {
-        return cached(.emptyCharPrefix, (3000, 8000, 3000), "emptyChar:browser")
+        return (.emptyCharPrefix, (3000, 8000, 3000), "emptyChar:browser")
     }
     if role == "AXTextField", bundleId.hasPrefix("com.jetbrains") {
-        return cached(.selection, (0, 0, 0), "sel:jb")
+        return (.selection, (0, 0, 0), "sel:jb")
     }
 
     // Microsoft Office apps - backspace method (selection conflicts with autocomplete)
     if bundleId == "com.microsoft.Excel" {
-        return cached(.slow, (3000, 8000, 3000), "slow:excel")
+        return (.slow, (3000, 8000, 3000), "slow:excel")
     }
     if bundleId == "com.microsoft.Word" {
-        return cached(.slow, (3000, 8000, 3000), "slow:word")
+        return (.slow, (3000, 8000, 3000), "slow:word")
     }
     if bundleId == "com.microsoft.Outlook" {
-        return cached(.slow, (8000, 15000, 8000), "slow:outlook")
+        return (.slow, (8000, 15000, 8000), "slow:outlook")
     }
 
     // Electron apps - higher delays for Monaco editor
     if bundleId == "com.todesktop.230313mzl4w4u92" {
-        return cached(.slow, (8000, 15000, 8000), "slow:claude")
+        return (.slow, (8000, 15000, 8000), "slow:claude")
     }
     if bundleId == "notion.id" {
-        return cached(.slow, (12000, 25000, 12000), "slow:notion")
+        return (.slow, (12000, 25000, 12000), "slow:notion")
     }
 
     // Code editors & terminals - higher delays for Monaco/Electron-based apps
@@ -2048,40 +2055,40 @@ private func detectMethod() -> (InjectionMethod, (UInt32, UInt32, UInt32)) {
         "dev.zed.Zed", "com.sublimetext.4", "com.sublimetext.3", "com.panic.Nova",
     ]
     if codeApps.contains(bundleId) {
-        return cached(.slow, (8000, 25000, 8000), "slow:code")
+        return (.slow, (8000, 25000, 8000), "slow:code")
     }
 
     // LaTeX editors (Qt-based) - need charByChar for reliable Unicode input
     if bundleId == "texstudio" {
-        return cached(.charByChar, (3000, 8000, 3000), "char:texstudio")
+        return (.charByChar, (3000, 8000, 3000), "char:texstudio")
     }
     if bundleId.hasPrefix("com.jetbrains") {
-        return cached(.slow, (8000, 25000, 8000), "slow:jb")
+        return (.slow, (8000, 25000, 8000), "slow:jb")
     }
 
     // Caudex - char-by-char with higher delays for reliable text replacement
     if bundleId == "com.caudex.dev" {
-        return cached(.charByChar, (5000, 15000, 5000), "char:caudex")
+        return (.charByChar, (5000, 15000, 5000), "char:caudex")
     }
 
     // Foxit PDF Reader - char-by-char for reliable Vietnamese input in form fields
     if bundleId == "com.foxit-software.Foxit.PDF.Reader" {
-        return cached(.charByChar, (0, 0, 0), "char:foxit")
+        return (.charByChar, (0, 0, 0), "char:foxit")
     }
 
     // Adobe apps (Illustrator, InDesign, Photoshop, ...) use a custom text engine that only
     // reads the first character of a multi-character key event, so chunked text is truncated.
     if bundleId.hasPrefix("com.adobe.") {
-        return cached(.charByChar, (3000, 8000, 3000), "char:adobe")
+        return (.charByChar, (3000, 8000, 3000), "char:adobe")
     }
 
     // Games - synchronous proxy injection (Issue #264: Vietnamese typing in LOL)
     if bundleId.hasPrefix("com.riotgames") {
-        return cached(.syncProxy, (0, 0, 0), "sync:game")
+        return (.syncProxy, (0, 0, 0), "sync:game")
     }
 
     // Default: safe delays
-    return cached(.fast, (1000, 3000, 1500), "default")
+    return (.fast, (1000, 3000, 1500), "default")
 }
 
 private func sendReplacement(backspace bs: Int, chars: [Character], method: InjectionMethod, delays: (UInt32, UInt32, UInt32), proxy: CGEventTapProxy) {
