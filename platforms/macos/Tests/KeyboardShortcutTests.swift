@@ -493,3 +493,27 @@ final class SecureInputRecoveryTests: XCTestCase {
         XCTAssertFalse(SecureInputPresentation.tooltip(holderName: nil).contains("("))
     }
 }
+
+// MARK: - Injection Method Detection Tests
+
+final class InjectionMethodDetectionTests: XCTestCase {
+    func testArdiaAddressBarUsesEmptyCharPrefix() {
+        let resolved = resolveInjectionMethod(bundleId: "com.ardia.browser", role: "AXTextField")
+
+        XCTAssertEqual(resolved.method, .emptyCharPrefix)
+        XCTAssertEqual(resolved.delays.0, 3000)
+        XCTAssertEqual(resolved.delays.1, 8000)
+        XCTAssertEqual(resolved.delays.2, 3000)
+        XCTAssertEqual(resolved.label, "emptyChar:browser")
+    }
+
+    func testArdiaWebContentUsesEmptyCharPrefix() {
+        let resolved = resolveInjectionMethod(bundleId: "com.ardia.browser", role: nil)
+
+        XCTAssertEqual(resolved.method, .emptyCharPrefix)
+        XCTAssertEqual(resolved.delays.0, 3000)
+        XCTAssertEqual(resolved.delays.1, 8000)
+        XCTAssertEqual(resolved.delays.2, 3000)
+        XCTAssertEqual(resolved.label, "emptyChar:browser")
+    }
+}
