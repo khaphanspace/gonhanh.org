@@ -12,7 +12,7 @@ name = "gonhanh_core"
 crate-type = ["staticlib", "cdylib", "rlib"]  # Add rlib for tests
 
 [dependencies]
-# No external dependencies - using std::collections::HashSet for dictionary lookup
+# No external dependencies - word lists are baked into sorted arrays by build.rs
 
 [dev-dependencies]
 rstest = "0.18"
